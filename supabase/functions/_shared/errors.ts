@@ -13,6 +13,7 @@ export type ErrorCode =
     | "PROVIDER_ERROR"
     | "PROVIDER_TIMEOUT"
     | "NOT_CONFIGURED"
+    | "CONFLICT"
     | "coach_missing_data"
     | "coach_plan_infeasible"
     | "coach_block_in_progress"
@@ -30,6 +31,7 @@ const STATUS: Record<ErrorCode, number> = {
     PROVIDER_ERROR: 502,
     PROVIDER_TIMEOUT: 504,
     NOT_CONFIGURED: 503,
+    CONFLICT: 409,
     coach_missing_data: 422,
     coach_plan_infeasible: 422,
     coach_block_in_progress: 409,
