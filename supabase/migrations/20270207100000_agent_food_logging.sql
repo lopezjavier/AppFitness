@@ -528,12 +528,16 @@ begin
     where i.template_id = v_template.id
       and (f.source = 'off' or f.created_by = p_user_id)
     order by i.position
-    returning id
+    returning *
   )
-  select coalesce(jsonb_agg(public.agent_entry_json(e) order by e.created_at, e.id), '[]'::jsonb)
+  -- A data-modifying CTE's effects are not visible to a scan of the target
+  -- table in the main query, so aggregate the RETURNING rows themselves.
+  select coalesce(
+           jsonb_agg(public.agent_entry_json(i::public.food_log_entries)
+                     order by i.created_at, i.id),
+           '[]'::jsonb)
   into v_entries
-  from public.food_log_entries e
-  join inserted on inserted.id = e.id;
+  from inserted i;
 
   if jsonb_array_length(v_entries) = 0 then
     raise exception 'comida has no loggable items' using errcode = 'P0002';
