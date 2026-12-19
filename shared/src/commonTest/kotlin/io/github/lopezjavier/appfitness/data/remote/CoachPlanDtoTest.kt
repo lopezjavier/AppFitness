@@ -239,7 +239,7 @@ class CoachPlanDtoTest {
      */
     @Test
     fun staleStoredDeadlines_areDisplayedEndingOnTheBlockEnd() {
-        val outcomes = """[{"kind":"weight","key":"weight","target_value":80.1,"unit":"kg","reason":"r1","""" +
+        val outcomes = """[{"kind":"weight","key":"weight","target_value":80.1,"unit":"kg","reason":"r1",""" +
             """"deadline":"2026-11-11","basis":{}}]"""
 
         val decoded = decode(plan(NUTRITION_FREE, outcomes, status = "accepted"))
