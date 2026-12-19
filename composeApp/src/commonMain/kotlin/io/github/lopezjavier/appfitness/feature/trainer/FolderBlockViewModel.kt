@@ -60,6 +60,7 @@ private data class FolderInputs(
 class FolderBlockViewModel(
     private val planId: String,
     private val folderId: String,
+    private val previousPlanId: String? = null,
     private val buildBlock: BuildBlockUseCase,
     private val catalog: LoadExerciseCatalog,
     private val favourites: FavoriteExercisesRepository,
@@ -339,6 +340,7 @@ class FolderBlockViewModel(
                 cardioTargetMinWeek = data.cardioTargetMinWeek,
                 inputs = data.builder,
                 folderName = state.name,
+                previousPlanId = previousPlanId,
             )
             if (result == null) {
                 saving = false

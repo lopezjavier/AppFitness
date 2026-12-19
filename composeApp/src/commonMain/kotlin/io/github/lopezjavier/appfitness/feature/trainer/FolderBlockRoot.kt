@@ -27,7 +27,8 @@ fun FolderBlockRoot(
     onClose: () -> Unit,
     onOpenExercise: (String) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: FolderBlockViewModel = koinViewModel { parametersOf(planId, folderId) },
+    previousPlanId: String? = null,
+    viewModel: FolderBlockViewModel = koinViewModel { parametersOf(planId, folderId, previousPlanId) },
     connectivity: ConnectivityObserver = koinInject(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()

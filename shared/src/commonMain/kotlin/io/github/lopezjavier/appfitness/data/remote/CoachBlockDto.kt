@@ -251,6 +251,28 @@ internal class BuiltBlockParams(
         put("equipment", buildJsonArray { block.equipment.forEach { add(JsonPrimitive(it.wire)) } })
         put("session_minutes", block.sessionMinutes)
         put("routine_total_min", buildJsonArray { block.routineTotalMin.forEach { add(JsonPrimitive(it)) } })
+        val lifts = block.sessions.flatMap { it.exercises }
+            .filter { it.role != BuiltExercise.ROLE_CARDIO && it.muscleGroup.isNotBlank() }
+        put(
+            "weekly_sets",
+            buildJsonObject {
+                lifts.groupBy { it.muscleGroup }.forEach { (group, list) -> put(group, list.sumOf { it.sets }) }
+            },
+        )
+        put(
+            "sessions_per_muscle",
+            buildJsonObject {
+                val counts = mutableMapOf<String, Int>()
+                block.sessions.forEach { session ->
+                    session.exercises
+                        .filter { it.role != BuiltExercise.ROLE_CARDIO && it.muscleGroup.isNotBlank() }
+                        .map { it.muscleGroup }
+                        .distinct()
+                        .forEach { group -> counts[group] = (counts[group] ?: 0) + 1 }
+                }
+                counts.forEach { (group, days) -> put(group, days) }
+            },
+        )
         put(
             "cardio",
             buildJsonObject {
@@ -278,6 +300,7 @@ internal class BuiltBlockParams(
             e.durationMin?.let { put("duration_min", it) }
             e.pace?.let { put("pace", it) }
         } else {
+            if (e.muscleGroup.isNotBlank()) put("muscle_group", e.muscleGroup)
             put("rep_min", e.repMin)
             put("rep_max", e.repMax)
             put("rest_seconds", e.restSeconds)

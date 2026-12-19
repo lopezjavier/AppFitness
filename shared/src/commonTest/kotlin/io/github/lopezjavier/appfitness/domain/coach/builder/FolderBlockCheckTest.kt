@@ -53,6 +53,11 @@ class FolderBlockCheckTest {
         assertEquals(listOf("R1", "R2"), block.sessions.map { it.name })
         assertEquals(6, block.sessions[0].exercises.count { it.role != BuiltExercise.ROLE_CARDIO })
         assertEquals(BuiltExercise.ROLE_CARDIO, block.sessions[0].exercises.last().role)
+        assertTrue(
+            block.sessions.flatMap { it.exercises }
+                .filter { it.role != BuiltExercise.ROLE_CARDIO }
+                .all { it.muscleGroup.isNotBlank() },
+        )
     }
 
     @Test

@@ -355,7 +355,7 @@ data class FolderBlockDraft(
     }
 
     private fun groupsOf(routine: FolderBlockRoutine) = routine.exercises.filter { it.countsAsStrength }
-        .map { it.muscleGroup }.distinct().map { it.name.lowercase() }
+        .map { it.muscleGroup }.distinct().map { it.key }
 
     private fun FolderBlockExercise.toBuilt(history: ExerciseHistory?): BuiltExercise {
         val min = repMin ?: DEFAULT_REPS
@@ -382,6 +382,7 @@ data class FolderBlockDraft(
             supersetGroup = null,
             durationMin = null,
             pace = null,
+            muscleGroup = muscleGroup.key,
         )
     }
 

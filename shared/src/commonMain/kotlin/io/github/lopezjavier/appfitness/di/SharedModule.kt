@@ -532,7 +532,7 @@ val sharedModule =
         factory { RecordPausedWeekReport(get()) }
         factory { MarkBlockReviewSeen(get()) }
         factory { LoadBlockReviewUseCase(get()) }
-        factory { LoadNextBlockContextUseCase(get(), get(), get(), get(), get(), get()) }
+        factory { LoadNextBlockContextUseCase(get(), get(), get(), get(), get(), get(), get()) }
         factory { OpenNewBlockUseCase(get()) }
         factory { PreviewGoalSwitchUseCase(get()) }
         factory { LoadWeeksInPhaseUseCase(get()) }

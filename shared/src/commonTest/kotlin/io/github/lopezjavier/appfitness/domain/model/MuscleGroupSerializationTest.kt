@@ -23,4 +23,10 @@ class MuscleGroupSerializationTest {
         assertEquals(entries.size - 2, entries.indexOf(MuscleGroup.Adductors))
         assertEquals(MuscleGroup.FullBody, entries.last())
     }
+
+    @Test
+    fun keyIsTheDbValue_includingFullBody() {
+        assertEquals("chest", MuscleGroup.Chest.key)
+        assertEquals("full_body", MuscleGroup.FullBody.key)
+    }
 }

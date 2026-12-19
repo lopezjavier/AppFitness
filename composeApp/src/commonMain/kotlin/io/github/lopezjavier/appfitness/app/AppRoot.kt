@@ -112,8 +112,16 @@ fun AppRoot(
         blockPreview = { blockModifier, planId, onOpenExercise, onBack ->
             BlockPreviewRoot(planId, onBack, onOpenExercise, blockModifier)
         },
-        folderBlock = { blockModifier, planId, folderId, onSaved, onClose, onOpenExercise ->
-            FolderBlockRoot(planId, folderId, onSaved, onClose, onOpenExercise, blockModifier)
+        folderBlock = { blockModifier, planId, folderId, previousPlanId, onSaved, onClose, onOpenExercise ->
+            FolderBlockRoot(
+                planId,
+                folderId,
+                onSaved,
+                onClose,
+                onOpenExercise,
+                blockModifier,
+                previousPlanId = previousPlanId,
+            )
         },
         folderReviewResult = { resultModifier, onBack -> FolderReviewResultRoot(onBack, resultModifier) },
         blockBuilder = { builderModifier, planId, previousPlanId, onSaved, onClose, onOpenExercise, onOpenMyTraining ->
