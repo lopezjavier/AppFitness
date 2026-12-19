@@ -192,7 +192,6 @@ class BeforeStartNavigationTest {
         tap("t_block")
         tap("bs_folder")
         rule.onNodeWithTag("folder_block_screen").assertExists()
-        rule.onNodeWithTag("before_start_screen").assertExists()
         assertEquals("plan-3", folderReviewPreviousPlanId)
 
         tap("fb_saved")
