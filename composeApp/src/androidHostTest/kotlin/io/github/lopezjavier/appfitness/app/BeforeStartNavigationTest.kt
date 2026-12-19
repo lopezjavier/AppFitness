@@ -44,29 +44,35 @@ class BeforeStartNavigationTest {
             )
         }
     }
-    private val beforeStartSlot: BeforeStartSlot = { modifier, onBack, onCreated, onOpenYourData, onFix, onOpenFolderBlock ->
-        AppScreen("Antes de empezar", modifier.testTag("before_start_screen"), onBack = onBack, testTagPrefix = "bs") {
-            Column {
-                Box(
-                    Modifier.size(48.dp).testTag("bs_create").clickable {
-                        onCreated(BeforeStartEffect.Created(BeforeStartMode.Plan, null, null))
-                    },
-                )
-                Box(
-                    Modifier.size(48.dp).testTag("bs_create_block").clickable {
-                        onCreated(BeforeStartEffect.Created(BeforeStartMode.Block, "plan-4", null))
-                    },
-                )
-                Box(
-                    Modifier.size(48.dp).testTag("bs_folder").clickable {
-                        onOpenFolderBlock(BeforeStartEffect.OpenFolderBlock("plan-4", "f1", "plan-3"))
-                    },
-                )
-                Box(Modifier.size(48.dp).testTag("bs_data").clickable(onClick = onOpenYourData))
-                Box(Modifier.size(48.dp).testTag("bs_fix").clickable { onFix(PlanFixTarget.PersonalData) })
+    private val beforeStartSlot: BeforeStartSlot =
+        { modifier, onBack, onCreated, onOpenYourData, onFix, onOpenFolderBlock ->
+            AppScreen(
+                "Antes de empezar",
+                modifier.testTag("before_start_screen"),
+                onBack = onBack,
+                testTagPrefix = "bs",
+            ) {
+                Column {
+                    Box(
+                        Modifier.size(48.dp).testTag("bs_create").clickable {
+                            onCreated(BeforeStartEffect.Created(BeforeStartMode.Plan, null, null))
+                        },
+                    )
+                    Box(
+                        Modifier.size(48.dp).testTag("bs_create_block").clickable {
+                            onCreated(BeforeStartEffect.Created(BeforeStartMode.Block, "plan-4", null))
+                        },
+                    )
+                    Box(
+                        Modifier.size(48.dp).testTag("bs_folder").clickable {
+                            onOpenFolderBlock(BeforeStartEffect.OpenFolderBlock("plan-4", "f1", "plan-3"))
+                        },
+                    )
+                    Box(Modifier.size(48.dp).testTag("bs_data").clickable(onClick = onOpenYourData))
+                    Box(Modifier.size(48.dp).testTag("bs_fix").clickable { onFix(PlanFixTarget.PersonalData) })
+                }
             }
         }
-    }
     private val proposalSlot: PlanProposalSlot = { modifier, onBack, _, _ ->
         AppScreen("Plan", modifier.testTag("plan_proposal_screen"), onBack = onBack, testTagPrefix = "pp") {}
     }
