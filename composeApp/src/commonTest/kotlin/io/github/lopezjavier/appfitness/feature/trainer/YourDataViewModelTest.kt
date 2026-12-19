@@ -232,10 +232,15 @@ class YourDataViewModelTest {
         expenditureSource: DerivedSource = DerivedSource.Formula,
         handover: Boolean = false,
         experienceSource: ExperienceSource = ExperienceSource.History,
+        slopeUsed: Boolean = false,
     ): CoachDerivedValues {
         val base = coachValues(provisional = false)
         return base.copy(
-            totalExpenditure = base.totalExpenditure.copy(source = expenditureSource, handover = handover),
+            totalExpenditure = base.totalExpenditure.copy(
+                source = expenditureSource,
+                handover = handover,
+                slopeUsed = slopeUsed,
+            ),
             experience = base.experience.copy(source = experienceSource),
         )
     }
@@ -278,6 +283,25 @@ class YourDataViewModelTest {
         advanceUntilIdle()
 
         assertEquals(IntakeSummary(4.0, 2600), model.content().intake)
+    }
+
+    @Test
+    fun derivedValuesThatTookOver_turnOffBothIntakeChips() = runTest(dispatcher) {
+        plan(planInput(PlanInputKey.Sex))
+        intake.stored = CoachIntake(trainingYears = 4.0, knownMaintenanceKcal = 2600)
+        // Experience no longer provisional and the adaptive expenditure uses the trend (Rule B).
+        coach.loaded = Result.success(derived(expenditureSource = DerivedSource.Adaptive, slopeUsed = true))
+        val model = viewModel()
+
+        advanceUntilIdle()
+
+        val summary = model.content().intake
+        assertEquals(
+            IntakeSummary(4.0, 2600, trainingYearsProvisional = false, maintenanceProvisional = false),
+            summary,
+        )
+        assertFalse(summary.isProvisional(IntakeRowKind.TrainingYears))
+        assertFalse(summary.isProvisional(IntakeRowKind.Maintenance))
     }
 
     @Test

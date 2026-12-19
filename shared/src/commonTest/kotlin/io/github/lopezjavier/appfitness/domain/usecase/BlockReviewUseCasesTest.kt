@@ -41,6 +41,8 @@ private class FakeReviewRepository(
     private val seen: Result<Unit> = Result.success(Unit),
     private val newBlock: Result<NewBlockEntry?> = Result.success(null),
     private val preview: Result<GoalSwitchPreview> = Result.success(GoalSwitchPreview("p3", 2400, 3000, Phase.Gain)),
+    private val outcomesPreview: Result<String> = Result.success("p4"),
+    private val currentRefresh: Result<Boolean> = Result.success(true),
     private val weeks: Result<PhaseWeeks?> = Result.success(null),
 ) : CoachReviewRepository {
     val calls = mutableListOf<String>()
@@ -73,6 +75,16 @@ private class FakeReviewRepository(
     override suspend fun previewGoalSwitch(today: LocalDate): Result<GoalSwitchPreview> {
         calls += "preview:$today"
         return preview
+    }
+
+    override suspend fun previewOutcomesRefresh(today: LocalDate): Result<String> {
+        calls += "outcomes-next:$today"
+        return outcomesPreview
+    }
+
+    override suspend fun refreshCurrentOutcomes(today: LocalDate): Result<Boolean> {
+        calls += "outcomes-current:$today"
+        return currentRefresh
     }
 
     override suspend fun weeksInPhase(today: LocalDate): Result<PhaseWeeks?> {

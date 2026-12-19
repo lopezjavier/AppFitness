@@ -1,7 +1,9 @@
 package io.github.lopezjavier.appfitness.domain.model
 
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 enum class PlanStatus { Proposed, Accepted, Superseded, Discarded }
 
@@ -88,6 +90,9 @@ data class PlanOutcome(
     val deadline: LocalDate,
 )
 
+/** Outcomes of a block are computed to its end, so a fresh deadline lands from the fourth week on. */
+private const val OUTCOMES_FRESH_FROM_DAY = 21
+
 data class CoachPlan(
     val id: String,
     val blockStart: LocalDate,
@@ -103,6 +108,15 @@ data class CoachPlan(
 
     /** The weight outcome the Weight screen shows, if the plan has one. */
     val weightOutcome: PlanOutcome? get() = outcomes.firstOrNull { it.kind == OutcomeKind.Weight }
+
+    /**
+     * True when the outcomes were computed for an earlier block (every deadline lands before this block's fourth
+     * week) or a plan that moves weight has no weight outcome: they are recomputed by `plan_outcomes_refresh`.
+     */
+    val outcomesStale: Boolean
+        get() = (outcomes.isNotEmpty() &&
+            outcomes.all { it.deadline < blockStart.plus(DatePeriod(days = OUTCOMES_FRESH_FROM_DAY)) }) ||
+            (weightOutcome == null && nutrition.rateKgWeek != 0.0)
 }
 
 /**

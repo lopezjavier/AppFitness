@@ -7,6 +7,7 @@ import io.github.lopezjavier.appfitness.domain.model.Phase
 import io.github.lopezjavier.appfitness.domain.model.PhaseWeeks
 import io.github.lopezjavier.appfitness.domain.model.PlanStatus
 import io.github.lopezjavier.appfitness.domain.usecase.LoadWeeksInPhaseUseCase
+import io.github.lopezjavier.appfitness.domain.usecase.RefreshCurrentOutcomesUseCase
 import io.github.lopezjavier.appfitness.feature.workout.MutableClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +45,7 @@ class TrainerNewBlockViewModelTest {
         plans,
         blocks,
         loadWeeksInPhase = LoadWeeksInPhaseUseCase(reviews),
+        refreshCurrentOutcomes = RefreshCurrentOutcomesUseCase(reviews),
     )
 
     private fun TrainerViewModel.content() = assertIs<TrainerUiState.Content>(uiState.value)
@@ -151,6 +153,79 @@ class TrainerNewBlockViewModelTest {
 
         assertNull(model.content().weeksInPhase)
         assertEquals(0, reviews.weeksCalls)
+    }
+
+    /** A fat-loss plan without a weight outcome: its outcomes are stale. */
+    private fun openSavedBlockWithStaleOutcomes() {
+        plans.current = Result.success(coachPlan(status = PlanStatus.Accepted, weightTarget = null))
+        blocks.current = Result.success(coachBlock(saved = true))
+    }
+
+    @Test
+    fun staleOutcomes_areRefreshedAndThePlanIsReRead() = runTest(dispatcher) {
+        openSavedBlockWithStaleOutcomes()
+        val fresh = coachPlan(status = PlanStatus.Accepted, weightTarget = 70.0)
+        reviews.currentRefresh = Result.success(true)
+        reviews.onCurrentRefresh = { plans.current = Result.success(fresh) }
+        val model = viewModel()
+
+        advanceUntilIdle()
+
+        assertEquals(1, reviews.currentRefreshCalls)
+        assertEquals(2, plans.currentReads)
+        assertEquals(PlanSummary.Accepted(fresh), model.content().plan)
+    }
+
+    @Test
+    fun freshOutcomes_areNotRefreshed() = runTest(dispatcher) {
+        openSavedBlock()
+        val model = viewModel()
+
+        advanceUntilIdle()
+
+        assertEquals(0, reviews.currentRefreshCalls)
+        assertEquals(1, plans.currentReads)
+    }
+
+    @Test
+    fun staleOutcomesWithoutASavedBlock_areNotRefreshed() = runTest(dispatcher) {
+        plans.current = Result.success(coachPlan(status = PlanStatus.Accepted, weightTarget = null))
+        blocks.current = Result.success(coachBlock(saved = false))
+        val model = viewModel()
+
+        advanceUntilIdle()
+
+        assertEquals(0, reviews.currentRefreshCalls)
+        assertIs<PlanSummary.Accepted>(model.content().plan)
+    }
+
+    @Test
+    fun aFailedOutcomesRefresh_keepsThePlanAlreadyRead() = runTest(dispatcher) {
+        openSavedBlockWithStaleOutcomes()
+        reviews.currentRefresh = Result.failure(AppException(AppError.Network))
+        val model = viewModel()
+
+        advanceUntilIdle()
+
+        assertEquals(1, reviews.currentRefreshCalls)
+        assertEquals(1, plans.currentReads)
+        assertEquals(
+            PlanSummary.Accepted(coachPlan(status = PlanStatus.Accepted, weightTarget = null)),
+            model.content().plan,
+        )
+    }
+
+    @Test
+    fun outcomesAlreadyFreshOnTheServer_areNotReRead() = runTest(dispatcher) {
+        openSavedBlockWithStaleOutcomes()
+        reviews.currentRefresh = Result.success(false)
+        val model = viewModel()
+
+        advanceUntilIdle()
+
+        assertEquals(1, reviews.currentRefreshCalls)
+        assertEquals(1, plans.currentReads)
+        assertIs<PlanSummary.Accepted>(model.content().plan)
     }
 
     @Test

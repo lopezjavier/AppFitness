@@ -80,6 +80,11 @@ data class DerivedTotalExpenditure(
     val missing: List<CoachMissing>,
     /** True once, when the adaptive figure takes over from the maintenance the user stated (one-time card). */
     val handover: Boolean = false,
+    /**
+     * True when the adaptive figure uses the weight trend (Rule B, planning/07 section 2, ADR-109): real data has
+     * taken over from the maintenance the user stated, so its "Provisional" chip turns off.
+     */
+    val slopeUsed: Boolean = false,
 ) {
     val state: ValueState get() = valueState(provisional, confirmed, false, reask)
 }

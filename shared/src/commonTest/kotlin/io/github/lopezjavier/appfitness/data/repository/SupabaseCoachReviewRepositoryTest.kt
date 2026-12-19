@@ -286,6 +286,71 @@ class SupabaseCoachReviewRepositoryTest {
     }
 
     @Test
+    fun previewOutcomesRefresh_postsTheKindWithNextTarget_andReturnsThePlanId() = runTest {
+        val repository = repo {
+            HttpStatusCode.OK to frame("""{"plan_id":"p4","outcomes":[]}""")
+        }
+
+        val planId = repository.previewOutcomesRefresh(today).getOrThrow()
+
+        val call = rest().single()
+        assertEquals(HttpMethod.Post, call.method)
+        assertTrue(call.url.encodedPath.endsWith("/functions/v1/coach"), call.url.toString())
+        assertEquals(
+            """{"kind":"plan_outcomes_refresh","input":{"today":"2027-01-06","target":"next"}}""",
+            bodyOf(call),
+        )
+        assertEquals("p4", planId)
+    }
+
+    @Test
+    fun previewOutcomesRefresh_streamWithoutPlanId_isOther() = runTest {
+        val repository = repo { HttpStatusCode.OK to frame("{}") }
+
+        val failure = repository.previewOutcomesRefresh(today).exceptionOrNull()
+
+        assertIs<CoachException>(failure)
+        assertEquals(CoachFailure.Other, failure.failure)
+    }
+
+    @Test
+    fun refreshCurrentOutcomes_postsTheKindWithCurrentTarget_andReturnsRefreshed() = runTest {
+        val repository = repo {
+            HttpStatusCode.OK to frame("""{"plan_id":"p1","refreshed":true,"outcomes":[]}""")
+        }
+
+        val refreshed = repository.refreshCurrentOutcomes(today).getOrThrow()
+
+        val call = rest().single()
+        assertEquals(HttpMethod.Post, call.method)
+        assertTrue(call.url.encodedPath.endsWith("/functions/v1/coach"), call.url.toString())
+        assertEquals(
+            """{"kind":"plan_outcomes_refresh","input":{"today":"2027-01-06","target":"current"}}""",
+            bodyOf(call),
+        )
+        assertTrue(refreshed)
+    }
+
+    @Test
+    fun refreshCurrentOutcomes_notRefreshed_isFalse() = runTest {
+        val repository = repo {
+            HttpStatusCode.OK to frame("""{"plan_id":"p1","refreshed":false,"outcomes":[]}""")
+        }
+
+        assertEquals(false, repository.refreshCurrentOutcomes(today).getOrThrow())
+    }
+
+    @Test
+    fun refreshCurrentOutcomes_streamWithoutRefreshed_isOther() = runTest {
+        val repository = repo { HttpStatusCode.OK to frame("""{"plan_id":"p1"}""") }
+
+        val failure = repository.refreshCurrentOutcomes(today).exceptionOrNull()
+
+        assertIs<CoachException>(failure)
+        assertEquals(CoachFailure.Other, failure.failure)
+    }
+
+    @Test
     fun previewGoalSwitch_blockInProgressError_isACoachFailure() = runTest {
         val repository = repo { HttpStatusCode.Conflict to """{"error":{"code":"coach_block_in_progress"}}""" }
 

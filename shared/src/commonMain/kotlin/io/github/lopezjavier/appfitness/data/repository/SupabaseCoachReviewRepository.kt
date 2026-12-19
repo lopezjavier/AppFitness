@@ -13,6 +13,8 @@ import io.github.lopezjavier.appfitness.data.remote.KeepPhaseParams
 import io.github.lopezjavier.appfitness.data.remote.MarkBlockReviewSeenParams
 import io.github.lopezjavier.appfitness.data.remote.OpenBlockNewParams
 import io.github.lopezjavier.appfitness.data.remote.OpenBlockReviewParams
+import io.github.lopezjavier.appfitness.data.remote.OutcomesRefreshRequestBody
+import io.github.lopezjavier.appfitness.data.remote.OutcomesRefreshRequestInput
 import io.github.lopezjavier.appfitness.data.remote.PhaseChangeRequestBody
 import io.github.lopezjavier.appfitness.data.remote.PhaseChangeRequestInput
 import io.github.lopezjavier.appfitness.data.remote.PlanEventDto
@@ -21,6 +23,8 @@ import io.github.lopezjavier.appfitness.data.remote.blockReviewOf
 import io.github.lopezjavier.appfitness.data.remote.coachPlanJson
 import io.github.lopezjavier.appfitness.data.remote.goalSwitchPreviewOf
 import io.github.lopezjavier.appfitness.data.remote.newBlockEntryOf
+import io.github.lopezjavier.appfitness.data.remote.outcomesRefreshPlanIdOf
+import io.github.lopezjavier.appfitness.data.remote.outcomesRefreshedOf
 import io.github.lopezjavier.appfitness.data.remote.phaseWeeksOf
 import io.github.lopezjavier.appfitness.domain.AppError
 import io.github.lopezjavier.appfitness.domain.AppException
@@ -85,6 +89,32 @@ class SupabaseCoachReviewRepository internal constructor(
         val preview = runCatching { coachPlanJson.parseToJsonElement(text) }.getOrNull()?.let(::goalSwitchPreviewOf)
         if (preview != null) Result.success(preview) else Result.failure(CoachException(CoachFailure.Other))
     }
+
+    override suspend fun previewOutcomesRefresh(today: LocalDate): Result<String> =
+        refreshOutcomes(today, target = "next") { text ->
+            val planId = runCatching { coachPlanJson.parseToJsonElement(text) }.getOrNull()
+                ?.let(::outcomesRefreshPlanIdOf)
+            if (planId != null) Result.success(planId) else Result.failure(CoachException(CoachFailure.Other))
+        }
+
+    override suspend fun refreshCurrentOutcomes(today: LocalDate): Result<Boolean> =
+        refreshOutcomes(today, target = "current") { text ->
+            val refreshed = runCatching { coachPlanJson.parseToJsonElement(text) }.getOrNull()
+                ?.let(::outcomesRefreshedOf)
+            if (refreshed != null) Result.success(refreshed) else Result.failure(CoachException(CoachFailure.Other))
+        }
+
+    /** The `coach` function kind `plan_outcomes_refresh` (deterministic: no model key, no usage row). */
+    private suspend fun <T> refreshOutcomes(
+        today: LocalDate,
+        target: String,
+        parse: (String) -> Result<T>,
+    ): Result<T> = callCoach(
+        coachPlanJson.encodeToString(
+            OutcomesRefreshRequestBody("plan_outcomes_refresh", OutcomesRefreshRequestInput(today, target)),
+        ),
+        parse,
+    )
 
     override suspend fun weeksInPhase(today: LocalDate): Result<PhaseWeeks?> = auth.ownRow {
         phaseWeeksOf(postgrest.rpc("coach_weeks_in_phase", WeeksInPhaseParams(today)).decodeAs<JsonElement>())

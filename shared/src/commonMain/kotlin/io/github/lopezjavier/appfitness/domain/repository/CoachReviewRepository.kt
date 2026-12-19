@@ -26,6 +26,18 @@ interface CoachReviewRepository {
     /** Builds and stores the proposed plan of the saved goal (deterministic, no model); changes nothing else. */
     suspend fun previewGoalSwitch(today: LocalDate): Result<GoalSwitchPreview>
 
+    /**
+     * "Bloque nuevo" without a goal change: builds and stores the proposed vehicle plan carrying outcomes
+     * recomputed for the next block (deterministic, no model); returns its id, changes nothing else.
+     */
+    suspend fun previewOutcomesRefresh(today: LocalDate): Result<String>
+
+    /**
+     * Recomputes the accepted plan's outcomes in place when they are stale; true when they were refreshed,
+     * false when they were already fresh (or there is nothing to refresh).
+     */
+    suspend fun refreshCurrentOutcomes(today: LocalDate): Result<Boolean>
+
     /** Weeks started in the current calorie phase; null without an accepted plan. */
     suspend fun weeksInPhase(today: LocalDate): Result<PhaseWeeks?>
 }

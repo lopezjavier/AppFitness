@@ -85,6 +85,10 @@ function setup(o: SetupOptions = {}) {
             Promise.reject(new Error("unexpected applyPhaseChange")),
         applyGoalSwitch: () =>
             Promise.reject(new Error("unexpected applyGoalSwitch")),
+        loadAcceptedPlan: () =>
+            Promise.reject(new Error("unexpected loadAcceptedPlan")),
+        applyOutcomesRefresh: () =>
+            Promise.reject(new Error("unexpected applyOutcomesRefresh")),
         now: () => NOW,
     };
     return {

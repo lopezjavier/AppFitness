@@ -53,7 +53,7 @@ class YourDataViewModel(
     /** The years and maintenance sheets (R-55); saving one value refreshes the rows. */
     private val rowEditor = IntakeRowEditor(intakeRepo, viewModelScope, savedState) { saved ->
         _uiState.update { state ->
-            if (state is YourDataUiState.Content) state.copy(intake = IntakeSummary.of(saved)) else state
+            if (state is YourDataUiState.Content) state.copy(intake = state.intake.updatedWith(saved)) else state
         }
         refresh()
     }
@@ -137,7 +137,7 @@ class YourDataViewModel(
                             null -> null
                         }?.roundToInt()
                     },
-                    intake = IntakeSummary.of(intake),
+                    intake = IntakeSummary.of(intake, derived),
                     intakeSourcedKeys = buildSet {
                         if (derived?.experience?.source == ExperienceSource.Intake) add(PlanInputKey.Experience)
                         if (derived?.totalExpenditure?.source ==

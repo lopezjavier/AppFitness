@@ -8,6 +8,7 @@ import {
     unauthorized,
 } from "../_shared/errors.ts";
 import {
+    type AcceptedPlanState,
     type AttachedBlock,
     type BlockRow,
     CoachInputError,
@@ -16,6 +17,8 @@ import {
     type GoalSwitched,
     type GoalSwitchRow,
     type OptionsRow,
+    type OutcomesRefreshed,
+    type OutcomesRefreshRow,
     type PhaseChanged,
     type PhaseChangeRow,
     type PlanRow,
@@ -72,6 +75,13 @@ export type CoachDeps = {
         token: string,
         row: GoalSwitchRow,
     ) => Promise<GoalSwitched>;
+    /** The caller's accepted plan (null when there is none), read with their own token (T-335). */
+    loadAcceptedPlan: (token: string) => Promise<AcceptedPlanState | null>;
+    /** Stores refreshed outcomes through the T-335 RPC for the target, with the caller's own token. */
+    applyOutcomesRefresh: (
+        token: string,
+        row: OutcomesRefreshRow,
+    ) => Promise<OutcomesRefreshed>;
     now: () => Date;
     kinds?: Record<string, KindSpec>;
 };
@@ -162,6 +172,9 @@ export function createCoachHandler(
                 loadReview: (id) => deps.loadReview(token, id),
                 applyPhaseChange: (row) => deps.applyPhaseChange(token, row),
                 applyGoalSwitch: (row) => deps.applyGoalSwitch(token, row),
+                loadAcceptedPlan: () => deps.loadAcceptedPlan(token),
+                applyOutcomesRefresh: (row) =>
+                    deps.applyOutcomesRefresh(token, row),
             };
 
             if (!spec.prepare) {

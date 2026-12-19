@@ -37,6 +37,10 @@ function setup(
             Promise.reject(new Error("unexpected applyPhaseChange")),
         applyGoalSwitch: () =>
             Promise.reject(new Error("unexpected applyGoalSwitch")),
+        loadAcceptedPlan: () =>
+            Promise.reject(new Error("unexpected loadAcceptedPlan")),
+        applyOutcomesRefresh: () =>
+            Promise.reject(new Error("unexpected applyOutcomesRefresh")),
         now: () => NOW,
         kinds,
         ...overrides,
@@ -125,11 +129,12 @@ Deno.test("the removed block kinds answer the unknown-kind error, not a 5xx", as
     }
 });
 
-Deno.test("the callable kinds are the five deterministic plan kinds", () => {
+Deno.test("the callable kinds are the six deterministic plan kinds", () => {
     assertEquals(Object.keys(KINDS).sort(), [
         "plan_diet_break",
         "plan_goal_switch",
         "plan_nutrition",
+        "plan_outcomes_refresh",
         "plan_phase_change",
         "plan_recompute",
     ]);

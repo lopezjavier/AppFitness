@@ -69,6 +69,7 @@ internal data class TotalExpenditureDto(
     val uncertainty: Double? = null,
     val missing: List<String> = emptyList(),
     val handover: Boolean = false,
+    @SerialName("slope_used") val slopeUsed: Boolean = false,
 )
 
 @Serializable
@@ -146,6 +147,7 @@ internal data class CoachDerivedDto(
             uncertainty = totalExpenditure.uncertainty,
             missing = totalExpenditure.missing.toMissing(),
             handover = totalExpenditure.handover,
+            slopeUsed = totalExpenditure.slopeUsed,
         ),
         weightTrend = DerivedWeightTrend(
             slopeKgWeek = weightTrend.slopeKgWeek,

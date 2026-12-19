@@ -4,7 +4,13 @@
 import { authenticate, callerClient } from "../_shared/food-store.ts";
 import { CoachInputError } from "./context.ts";
 import { createCoachHandler } from "./handler.ts";
-import type { CatalogExercise, Nutrition, PhaseHistory } from "./schemas.ts";
+import type {
+    CatalogExercise,
+    Intention,
+    Nutrition,
+    Outcome,
+    PhaseHistory,
+} from "./schemas.ts";
 
 const handler = createCoachHandler({
     authenticate,
@@ -188,6 +194,61 @@ const handler = createCoachHandler({
                 : null,
             new_kcal: Number(data.new_kcal),
             phase: String(data.phase),
+        };
+    },
+    loadAcceptedPlan: async (token) => {
+        // RLS: the caller's own accepted plan (at most one, by the partial unique index).
+        const { data, error } = await callerClient(token)
+            .from("coach_plans")
+            .select(
+                "id,intention,nutrition,outcomes,block_start,training_start,block_weeks,folder_id",
+            )
+            .eq("status", "accepted")
+            .maybeSingle();
+        if (error) throw new Error("accepted plan read failed");
+        return data
+            ? {
+                plan_id: String(data.id),
+                intention: data.intention as Intention,
+                nutrition: data.nutrition as Nutrition,
+                outcomes: (data.outcomes ?? []) as Outcome[],
+                block_start: String(data.block_start),
+                training_start: typeof data.training_start === "string"
+                    ? data.training_start
+                    : null,
+                block_weeks: Number(data.block_weeks),
+                folder_id: data.folder_id != null
+                    ? String(data.folder_id)
+                    : null,
+            }
+            : null;
+    },
+    applyOutcomesRefresh: async (token, row) => {
+        if (row.target === "next") {
+            const { data, error } = await callerClient(token).rpc(
+                "propose_outcomes_refresh",
+                {
+                    p_today: row.today,
+                    p_outcomes: row.outcomes,
+                    p_method: row.method,
+                    p_input_summary: row.inputSummary,
+                },
+            );
+            if (error || !data?.plan_id) {
+                throw new Error("outcomes refresh failed");
+            }
+            return { plan_id: String(data.plan_id) };
+        }
+        const { data, error } = await callerClient(token).rpc(
+            "refresh_accepted_plan_outcomes",
+            { p_today: row.today, p_outcomes: row.outcomes },
+        );
+        if (error || !data?.plan_id) {
+            throw new Error("outcomes refresh failed");
+        }
+        return {
+            plan_id: String(data.plan_id),
+            refreshed: data.refreshed === true,
         };
     },
     now: () => new Date(),

@@ -490,6 +490,7 @@ val uiModule =
                 exerciseNames = get(),
                 diary = get(),
                 sessions = get(),
+                refreshCurrentOutcomes = get(),
             )
         }
         viewModel {
@@ -514,6 +515,7 @@ val uiModule =
                 savedState = get(),
                 openNewBlock = get(),
                 previewGoalSwitch = get(),
+                previewOutcomesRefresh = get(),
             )
         }
         viewModel { YourDataViewModel(coach = get(), intakeRepo = get(), clock = get(), savedState = get()) }

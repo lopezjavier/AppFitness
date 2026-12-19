@@ -3,7 +3,9 @@ package io.github.lopezjavier.appfitness.domain.model
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class CoachPlanTest {
     private val storedDeadline = LocalDate(2026, 12, 4)
@@ -57,6 +59,52 @@ class CoachPlanTest {
     @Test
     fun endingOn_withoutABlockEnd_isTheSamePlan() {
         assertSame(plan, plan.endingOn(null))
+    }
+
+    // Block start 2026-11-10, so the fourth week starts on 2026-12-01.
+    @Test
+    fun outcomesStale_deadlinesInTheFourthWeek_areFresh() {
+        assertFalse(plan.outcomesStale)
+        val boundary = plan.copy(outcomes = plan.outcomes.map { it.copy(deadline = LocalDate(2026, 12, 1)) })
+        assertFalse(boundary.outcomesStale)
+    }
+
+    @Test
+    fun outcomesStale_everyDeadlineBeforeTheFourthWeek_isStale() {
+        val stale = plan.copy(outcomes = plan.outcomes.map { it.copy(deadline = LocalDate(2026, 11, 30)) })
+
+        assertTrue(stale.outcomesStale)
+    }
+
+    @Test
+    fun outcomesStale_oneDeadlineInTheFourthWeek_isFresh() {
+        val mixed = plan.copy(
+            outcomes = listOf(
+                outcome(OutcomeKind.Weight, "weight", 72.5).copy(deadline = LocalDate(2026, 11, 20)),
+                outcome(OutcomeKind.E1rm, "bench", 100.0),
+            ),
+        )
+
+        assertFalse(mixed.outcomesStale)
+    }
+
+    @Test
+    fun outcomesStale_noWeightOutcomeWhileWeightMoves_isStale() {
+        val moving = plan.copy(
+            nutrition = plan.nutrition.copy(rateKgWeek = -0.375),
+            outcomes = listOf(outcome(OutcomeKind.E1rm, "bench", 100.0)),
+        )
+
+        assertTrue(moving.outcomesStale)
+        assertTrue(moving.copy(outcomes = emptyList()).outcomesStale)
+    }
+
+    @Test
+    fun outcomesStale_noWeightOutcomeAtMaintenance_isFresh() {
+        val maintenance = plan.copy(outcomes = listOf(outcome(OutcomeKind.E1rm, "bench", 100.0)))
+
+        assertFalse(maintenance.outcomesStale)
+        assertFalse(plan.copy(outcomes = emptyList()).outcomesStale)
     }
 
     @Test

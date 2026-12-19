@@ -100,6 +100,11 @@ class CoachPlanDtoTest {
     }
 
     @Test
+    fun methodSourceOutcomesRefresh_isFlaggedLikeAGoalSwitch() {
+        assertTrue(decode(planWithMethod("""{"source":"outcomes_refresh","x":1}""")).fromGoalSwitch)
+    }
+
+    @Test
     fun otherOrMissingMethodSource_isNotAGoalSwitch() {
         assertEquals(false, decode(planWithMethod("""{"source":"review"}""")).fromGoalSwitch)
         assertEquals(false, decode(planWithMethod("null")).fromGoalSwitch)

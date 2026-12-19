@@ -202,7 +202,8 @@ internal data class CoachPlanDto(
         nutrition = nutrition.toDomain(intention, PlanRowPhase(phase, phaseReason, phaseOptions)),
         outcomes = outcomes.mapNotNull(PlanOutcomeDto::toDomain),
         acceptedAt = acceptedAt,
-        fromGoalSwitch = (method as? JsonObject)?.text("source") == "goal_switch",
+        // The new-block vehicle plans (goal switch, outcomes refresh) are never shown as a proposal on Trainer.
+        fromGoalSwitch = (method as? JsonObject)?.text("source") in setOf("goal_switch", "outcomes_refresh"),
     )
 }
 
