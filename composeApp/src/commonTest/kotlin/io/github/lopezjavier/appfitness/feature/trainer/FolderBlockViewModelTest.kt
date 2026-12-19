@@ -197,7 +197,7 @@ class FolderBlockViewModelTest {
         send(model, FolderBlockEvent.Save)
 
         model.effects.test { awaitEffect(FolderBlockEffect.Saved) }
-        assertEquals(listOf("plan-0"), blocks.builtSavePreviousPlanIds)
+        assertEquals(listOf<String?>("plan-0"), blocks.builtSavePreviousPlanIds)
     }
 
     @Test
