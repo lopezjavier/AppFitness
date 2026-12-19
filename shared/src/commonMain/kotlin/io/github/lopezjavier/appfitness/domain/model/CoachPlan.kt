@@ -114,8 +114,10 @@ data class CoachPlan(
      * week) or a plan that moves weight has no weight outcome: they are recomputed by `plan_outcomes_refresh`.
      */
     val outcomesStale: Boolean
-        get() = (outcomes.isNotEmpty() &&
-            outcomes.all { it.deadline < blockStart.plus(DatePeriod(days = OUTCOMES_FRESH_FROM_DAY)) }) ||
+        get() = (
+            outcomes.isNotEmpty() &&
+                outcomes.all { it.deadline < blockStart.plus(DatePeriod(days = OUTCOMES_FRESH_FROM_DAY)) }
+            ) ||
             (weightOutcome == null && nutrition.rateKgWeek != 0.0)
 }
 
