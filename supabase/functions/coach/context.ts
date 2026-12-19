@@ -106,6 +106,33 @@ export type DietBreakRow = {
 /** What set_coach_plan_diet_break answers: the plan id and its nutrition with the new break. */
 export type DietBreakSet = { plan_id: string; nutrition: Nutrition };
 
+/** The caller's accepted plan (T-335); null when there is none. `folder_id` is null until its block is saved. */
+export type AcceptedPlanState = {
+    plan_id: string;
+    intention: Intention;
+    nutrition: Nutrition;
+    outcomes: Outcome[];
+    block_start: string;
+    training_start: string | null;
+    block_weeks: number;
+    folder_id: string | null;
+};
+
+/** Which block an outcomes refresh targets (T-335): the next one, or the current accepted one in place. */
+export type OutcomesRefreshTarget = "next" | "current";
+
+/** Row sent to propose_outcomes_refresh (`next`) or refresh_accepted_plan_outcomes (`current`) (T-335). */
+export type OutcomesRefreshRow = {
+    today: string;
+    target: OutcomesRefreshTarget;
+    outcomes: Outcome[];
+    method: Method;
+    inputSummary: unknown;
+};
+
+/** What the outcomes-refresh RPCs answer: the plan written, and for `current` whether it was rewritten. */
+export type OutcomesRefreshed = { plan_id: string; refreshed?: boolean };
+
 /** What a kind needs from the outside world; built by the handler for the caller's token. */
 export type PrepareContext = {
     /** The `coach_summary` of the caller (includes the derived estimates), read with their own token. */
@@ -130,6 +157,12 @@ export type PrepareContext = {
     applyPhaseChange: (row: PhaseChangeRow) => Promise<PhaseChanged>;
     /** Stores the goal-switch proposal through propose_goal_switch, with the caller's own token (T-239). */
     applyGoalSwitch: (row: GoalSwitchRow) => Promise<GoalSwitched>;
+    /** The caller's accepted plan, or null when there is none, read with their own token (T-335). */
+    loadAcceptedPlan: () => Promise<AcceptedPlanState | null>;
+    /** Stores refreshed outcomes through the T-335 RPC for the target, with the caller's own token. */
+    applyOutcomesRefresh: (
+        row: OutcomesRefreshRow,
+    ) => Promise<OutcomesRefreshed>;
 };
 
 export type Prepared = {

@@ -22,9 +22,13 @@ function reasonOf(c: Candidate): string {
     if (c.kind === "weight") {
         const rate = num(c.basis.rate_kg_week);
         const verb = rate < 0 ? "Perdiendo" : "Ganando";
+        // The horizon the target was priced over: a current-block refresh (T-335) projects over the weeks
+        // remaining, not always the full block. The e1RM projection below stays the 4-week one.
+        const weeks = num(c.basis.block_weeks) || BLOCK_WEEKS;
+        const horizon = weeks === 1 ? "en 1 semana" : `en ${weeks} semanas`;
         return `${verb} unos ${
             formatEs(Math.abs(rate))
-        } kg por semana, en ${BLOCK_WEEKS} semanas llegarías a ${target} kg.`;
+        } kg por semana, ${horizon} llegarías a ${target} kg.`;
     }
     return `Tu levantamiento sube unos ${
         formatEs(num(c.basis.slope_kg_week))

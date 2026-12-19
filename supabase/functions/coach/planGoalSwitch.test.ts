@@ -69,6 +69,10 @@ function setup(
                 phase: row.nutrition.phase,
             });
         }),
+        loadAcceptedPlan: () =>
+            Promise.reject(new Error("unexpected loadAcceptedPlan")),
+        applyOutcomesRefresh: () =>
+            Promise.reject(new Error("unexpected applyOutcomesRefresh")),
         now: () => NOW,
     };
     return {

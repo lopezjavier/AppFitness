@@ -83,8 +83,10 @@ import io.github.lopezjavier.appfitness.domain.usecase.MarkWeekSummarySeen
 import io.github.lopezjavier.appfitness.domain.usecase.MeasurementsByDay
 import io.github.lopezjavier.appfitness.domain.usecase.OpenNewBlockUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.PreviewGoalSwitchUseCase
+import io.github.lopezjavier.appfitness.domain.usecase.PreviewOutcomesRefreshUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.RecalculateEntry
 import io.github.lopezjavier.appfitness.domain.usecase.RecordPausedWeekReport
+import io.github.lopezjavier.appfitness.domain.usecase.RefreshCurrentOutcomesUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.ResolvePortion
 import io.github.lopezjavier.appfitness.domain.usecase.SaveBodyMeasurement
 import io.github.lopezjavier.appfitness.domain.usecase.SavePreferences
@@ -207,6 +209,8 @@ class AppModuleTest {
                 LoadNextBlockContextUseCase::class,
                 OpenNewBlockUseCase::class,
                 PreviewGoalSwitchUseCase::class,
+                PreviewOutcomesRefreshUseCase::class,
+                RefreshCurrentOutcomesUseCase::class,
                 LoadWeeksInPhaseUseCase::class,
                 GroupMealEntries::class,
                 ResolvePortion::class,

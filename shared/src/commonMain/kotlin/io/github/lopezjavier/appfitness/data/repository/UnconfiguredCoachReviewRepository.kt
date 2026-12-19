@@ -27,6 +27,12 @@ class UnconfiguredCoachReviewRepository : CoachReviewRepository {
     override suspend fun previewGoalSwitch(today: LocalDate): Result<GoalSwitchPreview> =
         Result.failure(AppException(AppError.Unknown))
 
+    override suspend fun previewOutcomesRefresh(today: LocalDate): Result<String> =
+        Result.failure(AppException(AppError.Unknown))
+
+    override suspend fun refreshCurrentOutcomes(today: LocalDate): Result<Boolean> =
+        Result.failure(AppException(AppError.Unknown))
+
     override suspend fun weeksInPhase(today: LocalDate): Result<PhaseWeeks?> =
         Result.failure(AppException(AppError.Unknown))
 }

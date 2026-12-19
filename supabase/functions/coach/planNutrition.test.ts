@@ -82,6 +82,10 @@ function setup(
                 recommendation_id: "rec-1",
             });
         },
+        loadAcceptedPlan: () =>
+            Promise.reject(new Error("unexpected loadAcceptedPlan")),
+        applyOutcomesRefresh: () =>
+            Promise.reject(new Error("unexpected applyOutcomesRefresh")),
         now: () => NOW,
     };
     return {

@@ -120,6 +120,18 @@ class CoachDtoTest {
     }
 
     @Test
+    fun slopeUsed_isMapped_andAbsentOrFalseMeansFalse() {
+        val used = parse(payload().replace("\"source\":\"adaptive\"", "\"source\":\"adaptive\",\"slope_used\":true"))
+        val unused = parse(
+            payload().replace("\"source\":\"adaptive\"", "\"source\":\"adaptive\",\"slope_used\":false"),
+        )
+
+        assertTrue(used.totalExpenditure.slopeUsed)
+        assertFalse(unused.totalExpenditure.slopeUsed)
+        assertFalse(parse(payload()).totalExpenditure.slopeUsed)
+    }
+
+    @Test
     fun intakeExpenditureSource_isMapped() {
         val values = parse(payload().replace("\"source\":\"adaptive\"", "\"source\":\"intake\""))
 

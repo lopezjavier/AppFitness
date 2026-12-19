@@ -159,8 +159,10 @@ import io.github.lopezjavier.appfitness.domain.usecase.MarkWeekSummarySeen
 import io.github.lopezjavier.appfitness.domain.usecase.MeasurementsByDay
 import io.github.lopezjavier.appfitness.domain.usecase.OpenNewBlockUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.PreviewGoalSwitchUseCase
+import io.github.lopezjavier.appfitness.domain.usecase.PreviewOutcomesRefreshUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.RecalculateEntry
 import io.github.lopezjavier.appfitness.domain.usecase.RecordPausedWeekReport
+import io.github.lopezjavier.appfitness.domain.usecase.RefreshCurrentOutcomesUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.ResolvePortion
 import io.github.lopezjavier.appfitness.domain.usecase.ReviewFolderUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.SaveBodyMeasurement
@@ -535,6 +537,8 @@ val sharedModule =
         factory { LoadNextBlockContextUseCase(get(), get(), get(), get(), get(), get(), get()) }
         factory { OpenNewBlockUseCase(get()) }
         factory { PreviewGoalSwitchUseCase(get()) }
+        factory { PreviewOutcomesRefreshUseCase(get()) }
+        factory { RefreshCurrentOutcomesUseCase(get()) }
         factory { LoadWeeksInPhaseUseCase(get()) }
         factory { DecidePhaseChangeUseCase(get()) }
         factory { MarkWeekSummarySeen(get()) }
