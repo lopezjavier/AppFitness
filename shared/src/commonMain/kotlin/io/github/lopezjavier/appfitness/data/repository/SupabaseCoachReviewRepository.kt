@@ -50,6 +50,7 @@ import kotlin.time.Duration
  * The block review through `open_coach_block_review` and `keep_coach_phase`; "Aceptar" goes through the `coach`
  * function kind `plan_phase_change` (deterministic: no model key, no usage row).
  */
+@Suppress("TooManyFunctions") // One method per coach review operation.
 class SupabaseCoachReviewRepository internal constructor(
     private val auth: Auth,
     private val postgrest: Postgrest,
