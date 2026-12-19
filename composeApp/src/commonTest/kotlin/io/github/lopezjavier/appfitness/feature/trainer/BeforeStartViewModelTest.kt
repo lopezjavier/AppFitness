@@ -352,6 +352,23 @@ class BeforeStartViewModelTest {
     }
 
     @Test
+    fun folderTap_inTheNextBlock_passesThePreviousPlanId() = runTest(dispatcher) {
+        routines.folders += RoutineFolder("f1", "Torso")
+        givenBlock(provisional = false)
+        val model = viewModel(args("block", planId = "plan-1", replacing = "plan-0"))
+        advanceUntilIdle()
+        model.createBlock()
+        model.onEvent(BeforeStartEvent.PickStart(StartOption.Folder))
+        advanceUntilIdle()
+
+        model.effects.test {
+            model.onEvent(BeforeStartEvent.PickFolder("f1"))
+            advanceUntilIdle()
+            assertEquals(BeforeStartEffect.OpenFolderBlock("plan-1", "f1", "plan-0"), awaitItem())
+        }
+    }
+
+    @Test
     fun closeChoice_clearsTheSheet() = runTest(dispatcher) {
         givenBlock(provisional = false)
         val model = viewModel(args("block", planId = "plan-1"))

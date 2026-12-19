@@ -17,6 +17,7 @@ import io.github.lopezjavier.appfitness.designsystem.AppTheme
 import io.github.lopezjavier.appfitness.domain.model.PlanFixTarget
 import io.github.lopezjavier.appfitness.feature.trainer.BeforeStartEffect
 import io.github.lopezjavier.appfitness.feature.trainer.BeforeStartMode
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +30,7 @@ import org.robolectric.annotation.Config
 class BeforeStartNavigationTest {
     @get:Rule
     val rule = createComposeRule()
+    private var folderReviewPreviousPlanId: String? = null
 
     private val trainerSlot: TrainerSlot = { modifier, actions ->
         Column(modifier.fillMaxSize().testTag("trainer_screen")) {
@@ -42,24 +44,35 @@ class BeforeStartNavigationTest {
             )
         }
     }
-    private val beforeStartSlot: BeforeStartSlot = { modifier, onBack, onCreated, onOpenYourData, onFix, _ ->
-        AppScreen("Antes de empezar", modifier.testTag("before_start_screen"), onBack = onBack, testTagPrefix = "bs") {
-            Column {
-                Box(
-                    Modifier.size(48.dp).testTag("bs_create").clickable {
-                        onCreated(BeforeStartEffect.Created(BeforeStartMode.Plan, null, null))
-                    },
-                )
-                Box(
-                    Modifier.size(48.dp).testTag("bs_create_block").clickable {
-                        onCreated(BeforeStartEffect.Created(BeforeStartMode.Block, "plan-4", null))
-                    },
-                )
-                Box(Modifier.size(48.dp).testTag("bs_data").clickable(onClick = onOpenYourData))
-                Box(Modifier.size(48.dp).testTag("bs_fix").clickable { onFix(PlanFixTarget.PersonalData) })
+    private val beforeStartSlot: BeforeStartSlot =
+        { modifier, onBack, onCreated, onOpenYourData, onFix, onOpenFolderBlock ->
+            AppScreen(
+                "Antes de empezar",
+                modifier.testTag("before_start_screen"),
+                onBack = onBack,
+                testTagPrefix = "bs",
+            ) {
+                Column {
+                    Box(
+                        Modifier.size(48.dp).testTag("bs_create").clickable {
+                            onCreated(BeforeStartEffect.Created(BeforeStartMode.Plan, null, null))
+                        },
+                    )
+                    Box(
+                        Modifier.size(48.dp).testTag("bs_create_block").clickable {
+                            onCreated(BeforeStartEffect.Created(BeforeStartMode.Block, "plan-4", null))
+                        },
+                    )
+                    Box(
+                        Modifier.size(48.dp).testTag("bs_folder").clickable {
+                            onOpenFolderBlock(BeforeStartEffect.OpenFolderBlock("plan-4", "f1", "plan-3"))
+                        },
+                    )
+                    Box(Modifier.size(48.dp).testTag("bs_data").clickable(onClick = onOpenYourData))
+                    Box(Modifier.size(48.dp).testTag("bs_fix").clickable { onFix(PlanFixTarget.PersonalData) })
+                }
             }
         }
-    }
     private val proposalSlot: PlanProposalSlot = { modifier, onBack, _, _ ->
         AppScreen("Plan", modifier.testTag("plan_proposal_screen"), onBack = onBack, testTagPrefix = "pp") {}
     }
@@ -74,6 +87,18 @@ class BeforeStartNavigationTest {
     private val yourDataSlot: YourDataSlot = { modifier, onBack, _ ->
         AppScreen("Tus datos", modifier.testTag("your_data_screen"), onBack = onBack, testTagPrefix = "yd") {}
     }
+    private val folderBlockSlot: FolderBlockSlot =
+        { modifier, _, _, previousPlanId, onSaved, onClose, _ ->
+            folderReviewPreviousPlanId = previousPlanId
+            AppScreen(
+                "Desde una carpeta",
+                modifier.testTag("folder_block_screen"),
+                onBack = onClose,
+                testTagPrefix = "fb",
+            ) {
+                Box(Modifier.size(48.dp).testTag("fb_saved").clickable(onClick = onSaved))
+            }
+        }
 
     private fun show() {
         rule.setContent {
@@ -85,6 +110,7 @@ class BeforeStartNavigationTest {
                     planProposal = proposalSlot,
                     blockPreview = blockSlot,
                     blockBuilder = builderSlot,
+                    folderBlock = folderBlockSlot,
                     yourData = yourDataSlot,
                 )
             }
@@ -158,6 +184,21 @@ class BeforeStartNavigationTest {
         tap("yd_back")
 
         rule.onNodeWithTag("before_start_screen").assertExists()
+    }
+
+    @Test
+    fun savingAFolderBlock_fromAntesDeEmpezar_returnsToTheTrainer_notToTheFolderChoice() {
+        show()
+        tap("t_block")
+        tap("bs_folder")
+        rule.onNodeWithTag("folder_block_screen").assertExists()
+        assertEquals("plan-3", folderReviewPreviousPlanId)
+
+        tap("fb_saved")
+
+        rule.onNodeWithTag("trainer_screen").assertExists()
+        rule.onNodeWithTag("folder_block_screen").assertDoesNotExist()
+        rule.onNodeWithTag("before_start_screen").assertDoesNotExist()
     }
 
     @Test

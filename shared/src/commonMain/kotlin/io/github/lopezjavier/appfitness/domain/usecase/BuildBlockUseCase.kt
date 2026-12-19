@@ -106,7 +106,8 @@ class BuildBlockUseCase(private val blocks: CoachBlockRepository, private val fo
         cardioTargetMinWeek: Int,
         inputs: BuilderInputs,
         folderName: String?,
+        previousPlanId: String? = null,
     ): Result<BlockSaved>? = draft
         .toBuiltBlock(sessionMinutes, cardioTargetMinWeek, inputs.cardioDefault, inputs.history)
-        ?.let { blocks.saveBuiltBlock(planId, it, folderName) }
+        ?.let { blocks.saveBuiltBlock(planId, it, folderName, previousPlanId) }
 }

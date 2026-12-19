@@ -279,8 +279,10 @@ class SupabaseCoachBlockRepositoryTest {
                 "Cuerpo completo",
                 listOf("chest"),
                 listOf(
-                    BuiltExercise("main", "e1", 3, 8, 12, 120, 8, 62.5, 1, null, null),
-                    BuiltExercise("isolation", "e2", 3, 8, 12, 120, 8, null, null, null, null),
+                    BuiltExercise(
+                        "main", "e1", 3, 8, 12, 120, 8, 62.5, 1, null, null, muscleGroup = "chest",
+                    ),
+                    BuiltExercise("isolation", "e2", 3, 8, 12, 120, 8, null, null, null, null, "back"),
                     BuiltExercise.cardio("c1", 40),
                 ),
             ),
@@ -303,18 +305,29 @@ class SupabaseCoachBlockRepositoryTest {
         assertEquals("muscle", training.getValue("intention").jsonPrimitive.content)
         assertEquals(4, training.getValue("block_weeks").jsonPrimitive.int)
         assertEquals("barbell", training.getValue("equipment").jsonArray.single().jsonPrimitive.content)
+        assertEquals(
+            mapOf("chest" to 3, "back" to 3),
+            training.getValue("weekly_sets").jsonObject.mapValues { it.value.jsonPrimitive.int },
+        )
+        assertEquals(
+            mapOf("chest" to 1, "back" to 1),
+            training.getValue("sessions_per_muscle").jsonObject.mapValues { it.value.jsonPrimitive.int },
+        )
         assertEquals("suave", training.getValue("cardio").jsonObject.getValue("pace").jsonPrimitive.content)
         val exercises = body.getValue("p_sessions").jsonArray.single().jsonObject.getValue("exercises").jsonArray
         val first = exercises[0].jsonObject
+        assertEquals("chest", first.getValue("muscle_group").jsonPrimitive.content)
         assertEquals(62.5, first.getValue("planned_weight_kg").jsonPrimitive.double)
         assertEquals(1, first.getValue("superset_group").jsonPrimitive.int)
         assertEquals(8, first.getValue("target_rpe").jsonPrimitive.int)
         val second = exercises[1].jsonObject
+        assertEquals("back", second.getValue("muscle_group").jsonPrimitive.content)
         assertFalse("planned_weight_kg" in second)
         assertFalse("superset_group" in second)
         val cardio = exercises[2].jsonObject
         assertEquals(40, cardio.getValue("duration_min").jsonPrimitive.int)
         assertFalse("rep_min" in cardio)
+        assertFalse("muscle_group" in cardio)
         assertEquals("f1", saved.folderId)
     }
 

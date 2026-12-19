@@ -130,10 +130,14 @@ class FolderBlockViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(saved: SavedStateHandle = SavedStateHandle()): FolderBlockViewModel {
+    private fun TestScope.viewModel(
+        saved: SavedStateHandle = SavedStateHandle(),
+        previousPlanId: String? = null,
+    ): FolderBlockViewModel {
         val model = FolderBlockViewModel(
             planId = "plan-1",
             folderId = "f",
+            previousPlanId = previousPlanId,
             buildBlock = BuildBlockUseCase(blocks, LoadFolderBlockUseCase(routines, exerciseRepository, prefs)),
             catalog = LoadExerciseCatalog(exerciseRepository, library),
             favourites = favourites,
@@ -183,6 +187,17 @@ class FolderBlockViewModelTest {
         assertEquals("Fuerza · bloque 2", name)
         assertEquals(2, block.daysPerWeek)
         assertTrue(routines.saved.isEmpty() && routines.createdFolders.isEmpty())
+    }
+
+    @Test
+    fun save_inTheNextBlock_passesThePreviousPlanId() = runTest(dispatcher) {
+        folder()
+        val model = viewModel(previousPlanId = "plan-0")
+
+        send(model, FolderBlockEvent.Save)
+
+        model.effects.test { awaitEffect(FolderBlockEffect.Saved) }
+        assertEquals(listOf<String?>("plan-0"), blocks.builtSavePreviousPlanIds)
     }
 
     @Test

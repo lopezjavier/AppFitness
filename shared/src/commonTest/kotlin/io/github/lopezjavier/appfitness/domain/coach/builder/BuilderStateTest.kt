@@ -103,6 +103,12 @@ class BuilderStateTest {
         assertEquals(2, block.daysPerWeek)
         assertEquals(4, BuiltBlock.BLOCK_WEEKS)
         assertEquals(BuiltBlock.SOURCE_BUILDER, block.source)
+        assertTrue(
+            block.sessions.all { session ->
+                session.exercises.filter { it.role != BuiltExercise.ROLE_CARDIO }
+                    .all { it.muscleGroup.isNotBlank() }
+            },
+        )
         assertEquals(listOf("quads", "chest", "back", "hamstrings", "shoulders", "glutes"), block.sessions[0].focus)
     }
 

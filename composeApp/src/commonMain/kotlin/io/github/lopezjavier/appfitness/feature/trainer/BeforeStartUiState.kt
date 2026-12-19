@@ -158,8 +158,12 @@ sealed interface BeforeStartEffect {
     /** Confirming failed (from the footer or the sheet); nothing changed. [offline] picks the offline hint. */
     data class CreateFailed(val offline: Boolean) : BeforeStartEffect
 
-    /** A folder was picked to start the block: open its review. */
-    data class OpenFolderBlock(val planId: String?, val folderId: String) : BeforeStartEffect
+    /**
+     * A folder was picked to start the block: open its review, replacing [previousPlanId] when it is the next
+     * block.
+     */
+    data class OpenFolderBlock(val planId: String?, val folderId: String, val previousPlanId: String? = null) :
+        BeforeStartEffect
 
     /** New-block mode without a saved block: nothing to start, close the screen. */
     data object Close : BeforeStartEffect

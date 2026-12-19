@@ -85,7 +85,15 @@ class BlockBuilderNewBlockRestorationTest {
             plans = FakeCoachPlanRepository(),
             clock = MutableClock(),
             previousPlanId = "plan-1",
-            nextBlock = LoadNextBlockContextUseCase(reviews, blocks, plans, profile, discomforts, MutableClock()),
+            nextBlock = LoadNextBlockContextUseCase(
+                reviews,
+                blocks,
+                plans,
+                profile,
+                discomforts,
+                MutableClock(),
+                repository,
+            ),
             savedState = saved,
         )
     }
