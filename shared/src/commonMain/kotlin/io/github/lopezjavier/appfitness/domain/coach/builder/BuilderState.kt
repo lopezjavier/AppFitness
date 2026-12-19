@@ -211,6 +211,7 @@ private fun BuilderDay.toSession(intention: TrainingIntention?, cardioMin: Int, 
             supersetGroup = group,
             durationMin = null,
             pace = null,
+            muscleGroup = pick.group.key,
         )
     }
     // 07 (c): "Ganar fuerza" moves main-pattern exercises first, keeping the rest of the order (C4b).
@@ -224,7 +225,7 @@ private fun BuilderDay.toSession(intention: TrainingIntention?, cardioMin: Int, 
     } else {
         emptyList()
     }
-    return BuiltSession(name, type.groups.map { it.name.lowercase() }, ordered + cardio)
+    return BuiltSession(name, type.groups.map { it.key }, ordered + cardio)
 }
 
 /** Stored shape of a block built on the device (`save_built_coach_block`); mapped to JSON in the data layer. */
@@ -259,6 +260,7 @@ data class BuiltExercise(
     val supersetGroup: Int?,
     val durationMin: Int?,
     val pace: String?,
+    val muscleGroup: String = "",
 ) {
     companion object {
         const val ROLE_MAIN = "main"

@@ -208,4 +208,46 @@ class BeforeStartRestorationTest {
         assertEquals(0, created.size)
         assertTrue(reviews.isEmpty())
     }
+
+    @Test
+    fun recreatedNextBlock_keepsThePreviousPlan_forTheFolderReview() {
+        repository.inputs[PlanInputKind.Block] = Result.success(
+            PlanInputs(
+                PlanInputKind.Block,
+                null,
+                listOf(planInput(PlanInputKey.Place, value = PlanInputValue.Text("home"))),
+            ),
+        )
+        val routines = FakeRoutineRepository().apply { folders += RoutineFolder("f1", "Torso-pierna") }
+        val saved = SavedStateHandle(
+            mapOf("mode" to "block", "planId" to "plan-2", "replacingPlanId" to "plan-1"),
+        )
+        fun newModel() = BeforeStartViewModel(repository, FakeCoachIntakeRepository(), MutableClock(), routines, saved)
+        var current by mutableStateOf(newModel())
+        val reviews = mutableListOf<BeforeStartEffect.OpenFolderBlock>()
+        rule.setContent {
+            AppTheme {
+                BeforeStartRoot(
+                    onBack = {},
+                    onCreate = { created += it },
+                    onOpenYourData = {},
+                    onFix = {},
+                    viewModel = current,
+                    connectivity = FakeConnectivityObserver(),
+                    onOpenFolderBlock = { reviews += it },
+                )
+            }
+        }
+        rule.waitForIdle()
+        current = newModel()
+        rule.waitForIdle()
+        rule.onNodeWithTag("before_start_create").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("block_start_option_folder").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("block_start_folder_f1").performClick()
+        rule.waitForIdle()
+
+        assertEquals(listOf(BeforeStartEffect.OpenFolderBlock("plan-2", "f1", "plan-1")), reviews)
+    }
 }

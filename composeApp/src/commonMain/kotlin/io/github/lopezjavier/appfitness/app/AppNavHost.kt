@@ -87,14 +87,16 @@ internal typealias BlockPreviewSlot =
     @Composable (modifier: Modifier, planId: String, onOpenExercise: (String) -> Unit, onBack: () -> Unit) -> Unit
 
 /**
- * Content of "Desde una carpeta" (US-93): modifier (full-screen insets), plan id, folder id, how to leave after a
- * save, how to leave without saving and the exercise-details opener.
+ * Content of "Desde una carpeta" (US-93): modifier (full-screen insets), plan id, folder id, the accepted plan it
+ * supersedes when it is the next block (null otherwise), how to leave after a save, how to leave without saving and
+ * the exercise-details opener.
  */
 internal typealias FolderBlockSlot =
     @Composable (
         modifier: Modifier,
         planId: String,
         folderId: String,
+        previousPlanId: String?,
         onSaved: () -> Unit,
         onClose: () -> Unit,
         onOpenExercise: (String) -> Unit,
@@ -691,7 +693,7 @@ internal val DefaultBlockPreviewSlot: BlockPreviewSlot = { modifier, _, _, _ ->
 }
 
 /** Empty folder block for previews and shell tests; the real one is wired by `AppRoot`. */
-internal val DefaultFolderBlockSlot: FolderBlockSlot = { modifier, _, _, _, _, _ ->
+internal val DefaultFolderBlockSlot: FolderBlockSlot = { modifier, _, _, _, _, _, _ ->
     Box(modifier.fillMaxSize().testTag("folder_block_screen"))
 }
 
@@ -968,7 +970,8 @@ internal fun AppNavHost(
                 Modifier.padding(fullScreenPadding),
                 route.planId,
                 route.folderId,
-                { navController.popFullScreen(entry) },
+                route.previousPlanId,
+                { navController.closeFolderBlockAfterSave(entry) },
                 { navController.popFullScreen(entry) },
                 { navController.navigateToFullScreen(ExerciseDetailRoute(it, selectMode = false)) },
             )
@@ -1475,7 +1478,18 @@ internal fun NavController.navigateToFullScreen(route: AppRoute) {
 
 /** Opens "Desde una carpeta" for the folder picked to start a block; "Antes de empezar" stays below for Back. */
 internal fun NavController.openFolderBlock(block: BeforeStartEffect.OpenFolderBlock) {
-    navigateToFullScreen(FolderBlockRoute(block.planId.orEmpty(), block.folderId))
+    navigateToFullScreen(FolderBlockRoute(block.planId.orEmpty(), block.folderId, block.previousPlanId))
+}
+
+/**
+ * Leaves "Desde una carpeta" after saving its block: pops its screen and, when "Antes de empezar" opened it, that
+ * screen too, so Back does not return to the folder picker.
+ */
+internal fun NavController.closeFolderBlockAfterSave(entry: NavBackStackEntry) {
+    if (currentBackStackEntry?.id != entry.id) return
+    val fromBeforeStart = previousBackStackEntry?.destination?.hasRoute(BeforeStartRoute::class) == true
+    popBackStack()
+    if (fromBeforeStart) popBackStack()
 }
 
 /**

@@ -178,6 +178,7 @@ class BlockBuilderNextBlockViewModelTest {
                 override suspend fun unresolved(exerciseIds: Set<String>) = Result.success(emptyList<Discomfort>())
             },
             MutableClock(),
+            exerciseRepository,
         )
     }
 

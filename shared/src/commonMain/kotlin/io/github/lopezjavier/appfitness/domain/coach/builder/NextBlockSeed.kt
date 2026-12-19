@@ -15,7 +15,7 @@ object NextBlockSeed {
         val sessions = firstWeek(block)
         val types = sessions.map { s ->
             val focus = s.focus.map { it.lowercase() }.toSet()
-            RoutineType.entries.firstOrNull { t -> t.groups.map { it.name.lowercase() }.toSet() == focus }
+            RoutineType.entries.firstOrNull { t -> t.groups.map { it.key }.toSet() == focus }
         }
         return if (sessions.isEmpty() || types.any { it == null }) null else types.filterNotNull()
     }

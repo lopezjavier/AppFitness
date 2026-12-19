@@ -44,6 +44,10 @@ enum class MuscleGroup {
 
     @SerialName("full_body")
     FullBody,
+    ;
+
+    /** DB key of the group, as stored in `weekly_sets`, `sessions_per_muscle` and `sessions.focus`. */
+    val key: String get() = if (this == FullBody) "full_body" else name.lowercase()
 }
 
 /** A catalogue [exercise] that can stand in for another one, with its [similarity] in (0, 1] (ADR-83). */

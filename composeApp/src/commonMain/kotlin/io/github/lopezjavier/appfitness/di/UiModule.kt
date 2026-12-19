@@ -548,6 +548,7 @@ val uiModule =
             FolderBlockViewModel(
                 planId = params.get(0),
                 folderId = params.get(1),
+                previousPlanId = params.values.getOrNull(2) as? String,
                 buildBlock = get(),
                 catalog = get(),
                 favourites = get(),
