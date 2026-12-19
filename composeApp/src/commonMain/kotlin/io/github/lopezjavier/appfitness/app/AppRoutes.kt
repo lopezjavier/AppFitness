@@ -96,8 +96,7 @@ data class BlockBuilderRoute(val planId: String, val previousPlanId: String? = n
  * block is the next one from the review, [previousPlanId] is the accepted plan it supersedes.
  */
 @Serializable
-data class FolderBlockRoute(val planId: String, val folderId: String, val previousPlanId: String? = null) :
-    AppRoute
+data class FolderBlockRoute(val planId: String, val folderId: String, val previousPlanId: String? = null) : AppRoute
 
 /** "Revisar tus rutinas" (US-95): the score and checklist of the folder [folderId], computed on the device. */
 @Serializable
