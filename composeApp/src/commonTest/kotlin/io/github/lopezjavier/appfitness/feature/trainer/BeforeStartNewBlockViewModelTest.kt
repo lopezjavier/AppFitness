@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import io.github.lopezjavier.appfitness.domain.AppError
 import io.github.lopezjavier.appfitness.domain.AppException
+import io.github.lopezjavier.appfitness.domain.model.CoachIntake
 import io.github.lopezjavier.appfitness.domain.model.GoalSwitchPreview
 import io.github.lopezjavier.appfitness.domain.model.Phase
 import io.github.lopezjavier.appfitness.domain.model.PlanInputKey
@@ -25,6 +26,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -34,6 +36,7 @@ import kotlin.test.assertTrue
 class BeforeStartNewBlockViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val coach = FakeCoachRepository()
+    private val intake = FakeCoachIntakeRepository()
     private val reviews = FakeCoachReviewRepository()
 
     @BeforeTest
@@ -56,7 +59,7 @@ class BeforeStartNewBlockViewModelTest {
 
     private fun viewModel(saved: SavedStateHandle = args()) = BeforeStartViewModel(
         coach,
-        FakeCoachIntakeRepository(),
+        intake,
         MutableClock(),
         FakeRoutineRepository(),
         saved,
@@ -284,5 +287,19 @@ class BeforeStartNewBlockViewModelTest {
         advanceUntilIdle()
 
         assertNull(model.content().previewPlanId)
+    }
+
+    /** Rule B in a block too: the years chip follows the derived experience, without the expenditure source. */
+    @Test
+    fun yearsChipClearsWhenTheExperienceIsNotProvisional() = runTest(dispatcher) {
+        coach.loaded = Result.success(coachValues(provisional = false))
+        intake.stored = CoachIntake(trainingYears = 2.0, knownMaintenanceKcal = 2300)
+        val model = viewModel()
+
+        advanceUntilIdle()
+
+        val content = model.content()
+        assertFalse(content.intake.isProvisional(IntakeRowKind.TrainingYears))
+        assertNull(content.expenditureSource)
     }
 }
