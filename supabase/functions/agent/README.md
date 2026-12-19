@@ -57,7 +57,7 @@ refresh (no Realtime sync).
 
 ## Pieces
 
-- Migration `20270207100000_agent_food_logging.sql`: `agent_tokens`,
+- Migration `20270208100000_agent_food_logging.sql`: `agent_tokens`,
   `agent_audit_log` (audit + idempotency), `food_log_entries.created_via`, token
   RPCs, and the service-role-only `agent_*` operation functions.
 - `handler.ts`: pure contract/validation/scopes/idempotency, unit-tested with
