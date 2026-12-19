@@ -170,6 +170,11 @@ Deno.test("current projects over the remaining weeks to the block end", async ()
     assertEquals(weight.target_value, 81.2); // 82 - 0.4 x 2 remaining weeks
     assertEquals(weight.deadline, "2026-11-13"); // training_start + 28
     assertEquals(weight.basis.block_weeks, 2);
+    // The reason names the horizon the target was priced over, not the full block.
+    assertEquals(
+        weight.reason,
+        "Perdiendo unos 0,4 kg por semana, en 2 semanas llegarías a 81,2 kg.",
+    );
     assertEquals(t.applied[0].target, "current");
 });
 
@@ -187,6 +192,10 @@ Deno.test("current falls back to block_start and clamps the remaining weeks", as
     assertEquals(body.refreshed, false);
     const [weight] = body.outcomes;
     assertEquals(weight.target_value, 81.6); // clamped to 1 remaining week
+    assertEquals(
+        weight.reason,
+        "Perdiendo unos 0,4 kg por semana, en 1 semana llegarías a 81,6 kg.",
+    );
     assertEquals(weight.deadline, "2026-10-23"); // block_start + 28
 });
 

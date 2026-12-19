@@ -796,14 +796,17 @@ class TrainerViewModel(
     }
 
     /**
-     * An accepted plan with a saved block whose outcomes predate the block gets them recomputed in place, then the
-     * plan is re-read so the hub shows the fresh ones. Any failure (or no use case wired) degrades to the plan
-     * already read; the next fetch retries.
+     * An accepted plan with a saved block asks the server to recompute its outcomes in place when they predate the
+     * block; the plan is re-read only when they were rewritten, so the hub shows the fresh ones. The client cannot
+     * judge staleness itself: the read path (`withBlockEnd`) rewrites every stored deadline to the block's real last
+     * day, and the stored start the server uses (`training_start`) is not in the DTO. The RPC is idempotent and
+     * answers refreshed=false when the outcomes are fresh, so it is safe to ask on every load. Any failure (or no
+     * use case wired) degrades to the plan already read; the next fetch retries.
      */
-    @Suppress("ReturnCount") // Guards: no accepted plan, no saved block, fresh outcomes, no refresh.
+    @Suppress("ReturnCount") // Guards: no accepted plan, no saved block, no refresh, already fresh.
     private suspend fun refreshStaleOutcomes(plan: PlanSummary, block: BlockSummary): PlanSummary {
-        val accepted = (plan as? PlanSummary.Accepted)?.plan ?: return plan
-        if (block !is BlockSummary.Saved || !accepted.outcomesStale) return plan
+        if (plan !is PlanSummary.Accepted) return plan
+        if (block !is BlockSummary.Saved) return plan
         val refreshed = refreshCurrentOutcomes?.invoke(today())?.getOrNull() ?: return plan
         if (!refreshed) return plan
         val reread = readPlan()

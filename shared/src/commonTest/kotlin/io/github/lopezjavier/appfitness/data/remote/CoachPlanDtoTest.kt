@@ -10,6 +10,7 @@ import io.github.lopezjavier.appfitness.domain.model.PlanActivity
 import io.github.lopezjavier.appfitness.domain.model.PlanLimit
 import io.github.lopezjavier.appfitness.domain.model.PlanStatus
 import io.github.lopezjavier.appfitness.domain.model.StepsBasis
+import io.github.lopezjavier.appfitness.domain.model.endingOn
 import io.github.lopezjavier.appfitness.domain.model.phaseForIntention
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
@@ -229,6 +230,24 @@ class CoachPlanDtoTest {
         assertEquals(72.5, decoded.weightOutcome?.targetValue)
         assertEquals(LocalDate(2026, 12, 30), decoded.outcomes[1].deadline)
         assertEquals("ex-1", decoded.outcomes[1].key)
+    }
+
+    /**
+     * T-335: outcomes cloned from an earlier block keep that block's stored deadline, but the read path
+     * (`withBlockEnd`) displays them ending on the current block's last day. That is why staleness is judged by
+     * the server (`refresh_accepted_plan_outcomes`), never from the deadlines the client sees.
+     */
+    @Test
+    fun staleStoredDeadlines_areDisplayedEndingOnTheBlockEnd() {
+        val outcomes = """[{"kind":"weight","key":"weight","target_value":80.1,"unit":"kg","reason":"r1","""" +
+            """"deadline":"2026-11-11","basis":{}}]"""
+
+        val decoded = decode(plan(NUTRITION_FREE, outcomes, status = "accepted"))
+        val displayed = decoded.endingOn(LocalDate(2027, 1, 15))
+
+        assertEquals(LocalDate(2026, 11, 11), decoded.outcomes.single().deadline)
+        assertEquals(LocalDate(2027, 1, 15), displayed.outcomes.single().deadline)
+        assertEquals(80.1, displayed.weightOutcome?.targetValue)
     }
 
     @Test

@@ -206,7 +206,10 @@ class BeforeStartViewModel(
                     sheet = if (measured) dropDraft() else restoredDraft(),
                     intake = IntakeSummary.of(intake, derived),
                     startChoice = restoredChoice(),
-                    expenditureSource = derived?.totalExpenditure?.source,
+                    // Only a plan shows where the expenditure comes from; a block reads the derived values
+                    // solely for the Rule B chip of its "Tiempo entrenando" row.
+                    expenditureSource = derived?.totalExpenditure?.source
+                        .takeIf { mode == BeforeStartMode.Plan },
                 )
             },
             onFailure = { failedState(result.appErrorOrNull()) },
@@ -312,12 +315,12 @@ class BeforeStartViewModel(
     }
 
     /**
-     * Only a plan reads the derived values: they carry the expenditure source (the inputs always say estimate)
-     * and the Rule B provisional flags of the intake rows. A block makes no such read, so its years row keeps
-     * reading provisional while a value is stated.
+     * The derived values carry the expenditure source (the inputs always say estimate; shown only in Plan mode)
+     * and the Rule B provisional flags of the intake rows, so every mode reads them: a block shows only the
+     * "Tiempo entrenando" row, whose chip follows the derived experience. A failed read leaves the rows
+     * provisional, as before.
      */
-    private suspend fun readDerivedValues(): CoachDerivedValues? =
-        if (mode == BeforeStartMode.Plan) coach.derivedValues(today()).getOrNull() else null
+    private suspend fun readDerivedValues(): CoachDerivedValues? = coach.derivedValues(today()).getOrNull()
 
     private fun restoredDraft(): ActivityLevel? = savedState.get<String>(KEY_DRAFT)
         ?.let { name -> ActivityLevel.entries.firstOrNull { it.name == name } }

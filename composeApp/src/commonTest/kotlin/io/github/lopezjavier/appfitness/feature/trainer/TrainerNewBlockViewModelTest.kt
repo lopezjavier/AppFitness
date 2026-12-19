@@ -176,14 +176,20 @@ class TrainerNewBlockViewModelTest {
         assertEquals(PlanSummary.Accepted(fresh), model.content().plan)
     }
 
+    /**
+     * The real read path rewrites every stored deadline to the block end (`withBlockEnd`), so the client cannot
+     * tell stale outcomes from fresh ones: with a saved block it asks the server on every load, and a
+     * refreshed=false answer means no re-read. The fixture's deadline is exactly the block end, as displayed.
+     */
     @Test
-    fun freshOutcomes_areNotRefreshed() = runTest(dispatcher) {
+    fun savedBlock_asksTheServerAboutTheOutcomesOnEveryLoad() = runTest(dispatcher) {
         openSavedBlock()
+        reviews.currentRefresh = Result.success(false)
         val model = viewModel()
 
         advanceUntilIdle()
 
-        assertEquals(0, reviews.currentRefreshCalls)
+        assertEquals(1, reviews.currentRefreshCalls)
         assertEquals(1, plans.currentReads)
     }
 

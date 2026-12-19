@@ -688,6 +688,21 @@ class BeforeStartViewModelTest {
         assertEquals(1.5, model.content().intake.trainingYears)
     }
 
+    /** Rule B in a block too: the years chip follows the derived experience, without the expenditure source. */
+    @Test
+    fun blockMode_yearsChipClearsWhenTheExperienceIsNotProvisional() = runTest(dispatcher) {
+        coach.inputs[PlanInputKind.Block] = Result.success(PlanInputs(PlanInputKind.Block, null, emptyList()))
+        coach.loaded = Result.success(coachValues(provisional = false))
+        intake.stored = CoachIntake(trainingYears = 2.0, knownMaintenanceKcal = 2300)
+        val model = viewModel(args("block"))
+
+        advanceUntilIdle()
+
+        val content = model.content()
+        assertFalse(content.intake.isProvisional(IntakeRowKind.TrainingYears))
+        assertNull(content.expenditureSource)
+    }
+
     @Test
     fun loading_neverOpensAnythingOnItsOwn() = runTest(dispatcher) {
         givenPlan(completePlan())
