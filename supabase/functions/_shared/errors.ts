@@ -4,6 +4,7 @@
 export type ErrorCode =
     | "INVALID_INPUT"
     | "UNAUTHORIZED"
+    | "FORBIDDEN"
     | "FOOD_NOT_FOUND"
     | "METHOD_NOT_ALLOWED"
     | "OFF_UNAVAILABLE"
@@ -13,6 +14,7 @@ export type ErrorCode =
     | "PROVIDER_ERROR"
     | "PROVIDER_TIMEOUT"
     | "NOT_CONFIGURED"
+    | "CONFLICT"
     | "coach_missing_data"
     | "coach_plan_infeasible"
     | "coach_block_in_progress"
@@ -21,6 +23,7 @@ export type ErrorCode =
 const STATUS: Record<ErrorCode, number> = {
     INVALID_INPUT: 400,
     UNAUTHORIZED: 401,
+    FORBIDDEN: 403,
     FOOD_NOT_FOUND: 404,
     METHOD_NOT_ALLOWED: 405,
     OFF_UNAVAILABLE: 502,
@@ -30,6 +33,7 @@ const STATUS: Record<ErrorCode, number> = {
     PROVIDER_ERROR: 502,
     PROVIDER_TIMEOUT: 504,
     NOT_CONFIGURED: 503,
+    CONFLICT: 409,
     coach_missing_data: 422,
     coach_plan_infeasible: 422,
     coach_block_in_progress: 409,

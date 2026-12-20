@@ -449,3 +449,7 @@ verify_jwt = true
 
 [functions.exercise-chat]
 verify_jwt = true
+
+[functions.agent]
+# Own PAT auth (af_agent_...), not a Supabase session JWT: see functions/agent/handler.ts.
+verify_jwt = false
