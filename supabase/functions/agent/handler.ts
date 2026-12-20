@@ -14,8 +14,10 @@
 //   undo        { entry_ids? | group_id, idempotency_key }          food:undo
 //   day_summary { date }                                            food:summary
 //
-// Mutations are idempotent per (user, operation, idempotency_key): a replay with the same
-// request returns the stored response; the same key with a different request is a 409.
+// Mutations are idempotent per (user, operation, idempotency_key), atomically in SQL
+// (agent_mutate): a replay with the same request returns the stored response without
+// re-running; the same key with a different request is a 409. There is no in-progress
+// state: claim, mutation and stored response commit together or not at all.
 // Errors use the shared { error: { code, message } } contract and never echo the token.
 
 import {
@@ -24,6 +26,7 @@ import {
     jsonResponse,
     methodNotAllowed,
 } from "../_shared/errors.ts";
+import { sha256Hex } from "../_shared/hash.ts";
 
 export type AgentIdentity = {
     userId: string;
@@ -31,42 +34,22 @@ export type AgentIdentity = {
     scopes: string[];
 };
 
-/** Outcome of claiming an idempotency key before running a mutation. */
-export type IdempotencyClaim =
-    | { kind: "claimed" }
-    | { kind: "replay"; response: unknown }
-    | { kind: "conflict" }
-    | { kind: "in_progress" };
-
 export type AgentDeps = {
     /** Resolves a PAT to its owner/scopes, or null when missing, revoked or expired. */
     authenticate: (token: string) => Promise<AgentIdentity | null>;
     /** Operations by this token in the last minute (rate limit). */
     recentOperationCount: (tokenId: string) => Promise<number>;
-    /** Audit row for a read operation (mutations audit through the claim). */
+    /** Audit row for a read operation (mutations audit inside agent_mutate). */
     recordAudit: (
         identity: AgentIdentity,
         operation: string,
     ) => Promise<void>;
-    claimIdempotency: (
-        identity: AgentIdentity,
-        operation: string,
-        key: string,
-        requestHash: string,
-    ) => Promise<IdempotencyClaim>;
-    completeIdempotency: (
-        identity: AgentIdentity,
-        operation: string,
-        key: string,
-        response: unknown,
-    ) => Promise<void>;
-    /** Releases a claim whose operation failed, so the caller may retry. */
-    releaseIdempotency: (
-        identity: AgentIdentity,
-        operation: string,
-        key: string,
-    ) => Promise<void>;
-    /** Runs one agent_* SQL function; throws AgentRpcError with a mapped status. */
+    /**
+     * Runs one agent_* SQL function; throws AgentRpcError with a mapped status.
+     * Mutations go through agent_mutate, which claims the idempotency key,
+     * runs the mutation and stores the response in one SQL transaction, and
+     * returns { result, idempotent_replay }.
+     */
     rpc: (name: string, args: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -259,16 +242,6 @@ function rpcCall(
     }
 }
 
-async function sha256Hex(text: string): Promise<string> {
-    const digest = await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(text),
-    );
-    return [...new Uint8Array(digest)]
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-}
-
 /** Canonical JSON (sorted keys) so request hashing ignores key order. */
 function canonical(value: unknown): string {
     if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -316,8 +289,14 @@ export function createAgentHandler(
             );
         }
 
+        const declaredLength = Number(req.headers.get("content-length"));
+        if (
+            Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES
+        ) {
+            return errorResponse("PAYLOAD_TOO_LARGE", "Request body too large");
+        }
         const raw = await req.text();
-        if (raw.length > MAX_BODY_BYTES) {
+        if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
             return errorResponse("PAYLOAD_TOO_LARGE", "Request body too large");
         }
         let body: Body;
@@ -340,9 +319,8 @@ export function createAgentHandler(
         }
         if (!identity.scopes.includes(SCOPES[operation])) {
             return errorResponse(
-                "UNAUTHORIZED",
+                "FORBIDDEN",
                 `Agent token lacks the ${SCOPES[operation]} scope`,
-                { status: 403 },
             );
         }
 
@@ -376,50 +354,30 @@ export function createAgentHandler(
             }
             const { idempotency_key: _ignored, ...rest } = body;
             const requestHash = await sha256Hex(canonical(rest));
-            const claim = await deps.claimIdempotency(
-                identity,
+            const { p_user_id: _user, ...args } = call.args;
+            const envelope = await deps.rpc("agent_mutate", {
+                p_user_id: identity.userId,
+                p_token_id: identity.tokenId,
+                p_operation: operation,
+                p_idempotency_key: key,
+                p_request_hash: requestHash,
+                p_args: args,
+            }) as { result: unknown; idempotent_replay: boolean };
+            return jsonResponse(200, {
                 operation,
-                key,
-                requestHash,
-            );
-            if (claim.kind === "replay") {
-                return jsonResponse(200, {
-                    operation,
-                    result: claim.response,
-                    idempotent_replay: true,
-                });
-            }
-            if (claim.kind === "conflict") {
-                return errorResponse(
-                    "CONFLICT",
-                    "idempotency_key was already used with a different request",
-                );
-            }
-            if (claim.kind === "in_progress") {
-                return errorResponse(
-                    "CONFLICT",
-                    "An operation with this idempotency_key is still in progress",
-                );
-            }
-
-            try {
-                const result = await deps.rpc(call.name, call.args);
-                await deps.completeIdempotency(
-                    identity,
-                    operation,
-                    key,
-                    result,
-                );
-                return jsonResponse(200, { operation, result });
-            } catch (err) {
-                await deps.releaseIdempotency(identity, operation, key)
-                    .catch(() => {});
-                throw err;
-            }
+                result: envelope.result,
+                ...(envelope.idempotent_replay
+                    ? { idempotent_replay: true }
+                    : {}),
+            });
         } catch (err) {
             if (err instanceof AgentRpcError) {
                 return errorResponse(
-                    err.status === 404 ? "FOOD_NOT_FOUND" : "INVALID_INPUT",
+                    err.status === 404
+                        ? "FOOD_NOT_FOUND"
+                        : err.status === 409
+                        ? "CONFLICT"
+                        : "INVALID_INPUT",
                     err.message,
                     { status: err.status },
                 );

@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(36);
+select plan(55);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'ana@example.com'),
@@ -60,6 +60,30 @@ select ok(has_function_privilege('service_role',
 select ok(has_function_privilege('authenticated',
     'public.create_agent_token(text,timestamptz,text[])', 'execute'),
   'authenticated can mint its own agent token');
+select ok(not has_function_privilege('authenticated',
+    'public.agent_search_candidates(uuid,text,int)', 'execute'),
+  'authenticated cannot execute agent_search_candidates');
+select ok(not has_function_privilege('authenticated',
+    'public.agent_log_comida(uuid,uuid,date,uuid,text,text)', 'execute'),
+  'authenticated cannot execute agent_log_comida');
+select ok(not has_function_privilege('authenticated',
+    'public.agent_undo(uuid,uuid[],uuid)', 'execute'),
+  'authenticated cannot execute agent_undo');
+select ok(not has_function_privilege('authenticated',
+    'public.agent_day_summary(uuid,date)', 'execute'),
+  'authenticated cannot execute agent_day_summary');
+select ok(not has_function_privilege('authenticated',
+    'public.agent_mutate(uuid,uuid,text,text,text,jsonb)', 'execute'),
+  'authenticated cannot execute agent_mutate');
+select ok(has_function_privilege('service_role',
+    'public.agent_mutate(uuid,uuid,text,text,text,jsonb)', 'execute'),
+  'service_role can execute agent_mutate');
+select ok((select relrowsecurity and relforcerowsecurity from pg_class
+           where oid = 'public.agent_tokens'::regclass),
+  'agent_tokens has RLS enabled and forced');
+select ok((select relrowsecurity and relforcerowsecurity from pg_class
+           where oid = 'public.agent_audit_log'::regclass),
+  'agent_audit_log has RLS enabled and forced');
 
 -- ---------------------------------------------------------------------------
 -- Token lifecycle as Ana
@@ -171,7 +195,7 @@ select throws_ok(
        '11111111-1111-4111-8111-111111111111',
        'f0000000-0000-4000-8000-0000000000f1',
        '2027-02-07', null, 'brunch', null, 60, null, 'raw') $$,
-  '22P02', null,
+  '22023', 'unknown meal slot code',
   'log_food refuses an unknown meal slot code');
 
 -- ---------------------------------------------------------------------------
@@ -185,6 +209,12 @@ create temp table comida as
 
 select is((select jsonb_array_length(result -> 'entries') from comida), 2,
   'log_comida expands the comida into one entry per item');
+select is((select result -> 'entries' -> 0 ->> 'food_name' from comida),
+  'Pan de masa madre',
+  'log_comida entries follow template position order');
+select is((select result -> 'entries' -> 1 ->> 'food_name' from comida),
+  'Aguacate',
+  'log_comida second entry is the second template item');
 select is(
   (select count(distinct group_id)::int from public.food_log_entries
    where user_id = '11111111-1111-4111-8111-111111111111' and group_name = 'Tostada con aguacate'),
@@ -235,6 +265,100 @@ select ok(
   and public.agent_day_summary('11111111-1111-4111-8111-111111111111', '2027-02-07')::text
     not like '%11111111-1111-4111-8111-111111111111%',
   'agent responses contain no email and no user id');
+
+-- A comida containing another user's personal food fails loudly instead of
+-- silently logging a partial comida.
+insert into public.meal_templates (id, user_id, name, meal_slot_id) values
+  ('b0000000-0000-4000-8000-0000000000b3', '11111111-1111-4111-8111-111111111111',
+   'Comida con item ajeno', 'a0000000-0000-4000-8000-0000000000a1');
+insert into public.meal_template_items (template_id, food_id, amount, position, cooking_method) values
+  ('b0000000-0000-4000-8000-0000000000b3', 'f0000000-0000-4000-8000-0000000000f3', 60, 0, 'raw');
+select throws_ok(
+  $$ select public.agent_log_comida(
+       '11111111-1111-4111-8111-111111111111',
+       'b0000000-0000-4000-8000-0000000000b3',
+       '2027-02-07', null, 'breakfast', null) $$,
+  '22023', 'comida contains foods that are not available',
+  'log_comida refuses a comida with a non-owned item instead of skipping it');
+
+-- ---------------------------------------------------------------------------
+-- agent_mutate: claim + mutation + stored response are atomic.
+-- ---------------------------------------------------------------------------
+create temp table mutated as
+  select public.agent_mutate(
+    '11111111-1111-4111-8111-111111111111', (select id from minted),
+    'log_food', 'voice-atomic-1', repeat('a', 64),
+    jsonb_build_object(
+      'p_food_id', 'f0000000-0000-4000-8000-0000000000f2',
+      'p_log_date', '2027-02-08',
+      'p_meal_slot_id', null,
+      'p_meal_slot_code', 'breakfast',
+      'p_meal_slot_label', null,
+      'p_amount', 50,
+      'p_portion_label', null,
+      'p_cooking_method', 'raw')) as result;
+
+select is((select (result ->> 'idempotent_replay')::boolean from mutated), false,
+  'agent_mutate first call is not a replay');
+select is(
+  (public.agent_mutate(
+     '11111111-1111-4111-8111-111111111111', (select id from minted),
+     'log_food', 'voice-atomic-1', repeat('a', 64),
+     jsonb_build_object(
+       'p_food_id', 'f0000000-0000-4000-8000-0000000000f2',
+       'p_log_date', '2027-02-08',
+       'p_meal_slot_code', 'breakfast',
+       'p_amount', 50)) ->> 'idempotent_replay')::boolean,
+  true,
+  'agent_mutate replay returns the stored response');
+select is(
+  (select count(*)::int from public.food_log_entries
+   where user_id = '11111111-1111-4111-8111-111111111111'
+     and log_date = '2027-02-08' and created_via = 'agent'),
+  1,
+  'agent_mutate replay does not duplicate the diary entry');
+select is(
+  (select response is not null from public.agent_audit_log
+   where user_id = '11111111-1111-4111-8111-111111111111'
+     and operation = 'log_food' and idempotency_key = 'voice-atomic-1'),
+  true,
+  'agent_mutate stores the response with the claim');
+select throws_ok(
+  $$ select public.agent_mutate(
+       '11111111-1111-4111-8111-111111111111', null,
+       'log_food', 'voice-atomic-1', repeat('b', 64),
+       jsonb_build_object('p_food_id', 'f0000000-0000-4000-8000-0000000000f2',
+                          'p_log_date', '2027-02-08',
+                          'p_meal_slot_code', 'breakfast', 'p_amount', 120)) $$,
+  '23505', 'idempotency_key was already used with a different request',
+  'agent_mutate same key with a different request conflicts');
+
+-- A failed mutation rolls its claim back: the same key can be retried.
+select throws_ok(
+  $$ select public.agent_mutate(
+       '11111111-1111-4111-8111-111111111111', null,
+       'log_food', 'voice-atomic-2', repeat('c', 64),
+       jsonb_build_object('p_food_id', 'f0000000-0000-4000-8000-0000000000f3',
+                          'p_log_date', '2027-02-08',
+                          'p_meal_slot_code', 'breakfast', 'p_amount', 60)) $$,
+  'P0002', 'food not found',
+  'agent_mutate propagates the mutation failure');
+select is(
+  (select count(*)::int from public.agent_audit_log
+   where user_id = '11111111-1111-4111-8111-111111111111'
+     and idempotency_key = 'voice-atomic-2'),
+  0,
+  'a failed agent_mutate leaves no claim behind');
+select is(
+  (public.agent_mutate(
+     '11111111-1111-4111-8111-111111111111', null,
+     'log_food', 'voice-atomic-2', repeat('c', 64),
+     jsonb_build_object('p_food_id', 'f0000000-0000-4000-8000-0000000000f2',
+                        'p_log_date', '2027-02-08',
+                        'p_meal_slot_code', 'breakfast', 'p_amount', 50))
+     ->> 'idempotent_replay')::boolean,
+  false,
+  'the same key succeeds after a failed mutation');
 
 select * from finish();
 rollback;

@@ -218,6 +218,9 @@ begin
     select s.id into v_id from public.meal_slots s
     where s.id = p_slot_id and s.user_id = p_user;
   elsif p_code is not null then
+    if p_code not in ('breakfast', 'lunch', 'snack', 'dinner') then
+      raise exception 'unknown meal slot code' using errcode = '22023';
+    end if;
     select s.id into v_id from public.meal_slots s
     where s.user_id = p_user and s.code = p_code::public.meal_type
     order by s.position limit 1;
@@ -486,7 +489,9 @@ declare
   v_template public.meal_templates%rowtype;
   v_slot uuid;
   v_group uuid := gen_random_uuid();
-  v_entries jsonb;
+  v_entries jsonb := '[]'::jsonb;
+  v_item record;
+  v_entry public.food_log_entries%rowtype;
 begin
   if p_log_date is null then
     raise exception 'log date is required' using errcode = '22023';
@@ -498,6 +503,18 @@ begin
     raise exception 'comida not found' using errcode = 'P0002';
   end if;
 
+  -- Fail loudly on dirty data instead of silently logging a partial comida:
+  -- an item pointing at another user's personal food must never be skipped.
+  if exists (
+    select 1 from public.meal_template_items i
+    join public.foods f on f.id = i.food_id
+    where i.template_id = v_template.id
+      and not (f.source = 'off' or f.created_by = p_user_id)
+  ) then
+    raise exception 'comida contains foods that are not available'
+      using errcode = '22023';
+  end if;
+
   v_slot := public.agent_resolve_meal_slot(
     p_user_id,
     coalesce(p_meal_slot_id,
@@ -505,39 +522,35 @@ begin
                   then v_template.meal_slot_id end),
     p_meal_slot_code, p_meal_slot_label);
 
-  with inserted as (
+  -- Insert item by item in template position order so the returned entries
+  -- (and the diary grouping) follow the comida as the user built it.
+  for v_item in
+    select i.amount, i.portion_label, f.id as food_id, f.name as food_name,
+           f.base_unit, f.kcal_100, f.protein_100, f.carbs_100, f.fat_100,
+           case when f.base_unit = 'g' then i.cooking_method
+                else 'raw'::public.food_cooking_method end as method
+    from public.meal_template_items i
+    join public.foods f on f.id = i.food_id
+    where i.template_id = v_template.id
+    order by i.position
+  loop
     insert into public.food_log_entries (
       user_id, log_date, meal_slot_id, food_id, amount, portion_label, food_name,
       kcal, protein_g, carbs_g, fat_g, cooking_method, cooking_oil_retained_g,
       group_id, group_name, created_via)
-    select p_user_id, p_log_date, v_slot, i.food_id, i.amount, i.portion_label, f.name,
-           round(f.kcal_100 * i.amount / 100, 1) + c.added_kcal,
-           round(f.protein_100 * i.amount / 100, 1),
-           round(f.carbs_100 * i.amount / 100, 1),
-           round(f.fat_100 * i.amount / 100, 1) + c.added_fat_g,
-           m.method,
-           case when m.method = 'raw' then null else c.added_fat_g end,
+    select p_user_id, p_log_date, v_slot, v_item.food_id, v_item.amount,
+           v_item.portion_label, v_item.food_name,
+           round(v_item.kcal_100 * v_item.amount / 100, 1) + c.added_kcal,
+           round(v_item.protein_100 * v_item.amount / 100, 1),
+           round(v_item.carbs_100 * v_item.amount / 100, 1),
+           round(v_item.fat_100 * v_item.amount / 100, 1) + c.added_fat_g,
+           v_item.method,
+           case when v_item.method = 'raw' then null else c.added_fat_g end,
            v_group, btrim(v_template.name), 'agent'
-    from public.meal_template_items i
-    join public.foods f on f.id = i.food_id
-    cross join lateral (
-      select case when f.base_unit = 'g' then i.cooking_method
-                  else 'raw'::public.food_cooking_method end as method
-    ) m
-    cross join lateral public.cooking_impact(m.method, i.amount, p_user_id) c
-    where i.template_id = v_template.id
-      and (f.source = 'off' or f.created_by = p_user_id)
-    order by i.position
-    returning *
-  )
-  -- A data-modifying CTE's effects are not visible to a scan of the target
-  -- table in the main query, so aggregate the RETURNING rows themselves.
-  select coalesce(
-           jsonb_agg(public.agent_entry_json(i::public.food_log_entries)
-                     order by i.created_at, i.id),
-           '[]'::jsonb)
-  into v_entries
-  from inserted i;
+    from public.cooking_impact(v_item.method, v_item.amount, p_user_id) c
+    returning * into v_entry;
+    v_entries := v_entries || public.agent_entry_json(v_entry);
+  end loop;
 
   if jsonb_array_length(v_entries) = 0 then
     raise exception 'comida has no loggable items' using errcode = 'P0002';
@@ -638,3 +651,115 @@ $$;
 
 revoke execute on function public.agent_day_summary(uuid, date) from public, anon, authenticated;
 grant execute on function public.agent_day_summary(uuid, date) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- agent_mutate: atomic idempotency for mutations. The audit claim, the
+-- mutation itself and the stored response commit in ONE transaction, so a
+-- retry with the same key can never duplicate the diary entry (the claim is
+-- never released after a committed mutation) and never stays blocked (a
+-- crash rolls the claim back with everything else; there is no in-progress
+-- state). A concurrent duplicate waits on the unique index and then replays
+-- the committed response. Same key + different request hash raises 23505,
+-- mapped to 409 by the Edge Function. A failed mutation rolls the claim
+-- back too, so the caller may retry with the same key.
+-- p_args carries the operation arguments exactly as validated by the
+-- handler (without p_user_id, which is derived from the token).
+-- ---------------------------------------------------------------------------
+create function public.agent_mutate(
+  p_user_id uuid,
+  p_token_id uuid,
+  p_operation text,
+  p_idempotency_key text,
+  p_request_hash text,
+  p_args jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_claim_id uuid;
+  v_existing_hash text;
+  v_existing_response jsonb;
+  v_result jsonb;
+begin
+  if p_operation not in ('log_food', 'log_comida', 'undo') then
+    raise exception 'operation is not a mutation' using errcode = '22023';
+  end if;
+  if p_idempotency_key is null
+     or char_length(p_idempotency_key) not between 8 and 128 then
+    raise exception 'idempotency_key must have 8 to 128 characters'
+      using errcode = '22023';
+  end if;
+  if p_request_hash is null or p_request_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'request_hash must be a SHA-256 hex digest'
+      using errcode = '22023';
+  end if;
+
+  insert into public.agent_audit_log
+    (user_id, token_id, operation, idempotency_key, request_hash)
+  values (p_user_id, p_token_id, p_operation, p_idempotency_key, p_request_hash)
+  on conflict (user_id, operation, idempotency_key)
+    where idempotency_key is not null
+  do nothing
+  returning id into v_claim_id;
+
+  if v_claim_id is null then
+    select a.request_hash, a.response into v_existing_hash, v_existing_response
+    from public.agent_audit_log a
+    where a.user_id = p_user_id
+      and a.operation = p_operation
+      and a.idempotency_key = p_idempotency_key;
+    if v_existing_hash is distinct from p_request_hash then
+      raise exception 'idempotency_key was already used with a different request'
+        using errcode = '23505';
+    end if;
+    if v_existing_response is null then
+      -- Unreachable for rows written by this function (claim and response
+      -- commit together); treat a legacy null claim as a conflict rather
+      -- than re-running the mutation and risking a duplicate.
+      raise exception 'idempotency_key was already used with a different request'
+        using errcode = '23505';
+    end if;
+    return jsonb_build_object(
+      'result', v_existing_response, 'idempotent_replay', true);
+  end if;
+
+  v_result := case p_operation
+    when 'log_food' then public.agent_log_food(
+      p_user_id,
+      (p_args ->> 'p_food_id')::uuid,
+      (p_args ->> 'p_log_date')::date,
+      nullif(p_args ->> 'p_meal_slot_id', '')::uuid,
+      p_args ->> 'p_meal_slot_code',
+      p_args ->> 'p_meal_slot_label',
+      (p_args ->> 'p_amount')::numeric,
+      p_args ->> 'p_portion_label',
+      coalesce(p_args ->> 'p_cooking_method', 'raw'))
+    when 'log_comida' then public.agent_log_comida(
+      p_user_id,
+      (p_args ->> 'p_template_id')::uuid,
+      (p_args ->> 'p_log_date')::date,
+      nullif(p_args ->> 'p_meal_slot_id', '')::uuid,
+      p_args ->> 'p_meal_slot_code',
+      p_args ->> 'p_meal_slot_label')
+    when 'undo' then public.agent_undo(
+      p_user_id,
+      case when jsonb_typeof(p_args -> 'p_entry_ids') = 'array'
+           then array(select (jsonb_array_elements_text(p_args -> 'p_entry_ids'))::uuid)
+      end,
+      nullif(p_args ->> 'p_group_id', '')::uuid)
+  end;
+
+  update public.agent_audit_log
+  set response = v_result
+  where id = v_claim_id;
+
+  return jsonb_build_object('result', v_result, 'idempotent_replay', false);
+end;
+$$;
+
+revoke execute on function public.agent_mutate(uuid, uuid, text, text, text, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.agent_mutate(uuid, uuid, text, text, text, jsonb)
+  to service_role;

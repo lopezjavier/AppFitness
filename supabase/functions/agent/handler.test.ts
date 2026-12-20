@@ -44,36 +44,37 @@ function makeDeps(overrides: Partial<AgentDeps> = {}) {
             audits.push(operation);
             return Promise.resolve();
         },
-        claimIdempotency: (identity, operation, key, hash) => {
-            const id = `${identity.userId}:${operation}:${key}`;
-            const existing = claims.get(id);
-            if (!existing) {
-                claims.set(id, { hash, response: null });
-                return Promise.resolve({ kind: "claimed" as const });
-            }
-            if (existing.hash !== hash) {
-                return Promise.resolve({ kind: "conflict" as const });
-            }
-            if (existing.response === null) {
-                return Promise.resolve({ kind: "in_progress" as const });
-            }
-            return Promise.resolve({
-                kind: "replay" as const,
-                response: existing.response,
-            });
-        },
-        completeIdempotency: (identity, operation, key, response) => {
-            const claim = claims.get(`${identity.userId}:${operation}:${key}`);
-            if (claim) claim.response = response;
-            return Promise.resolve();
-        },
-        releaseIdempotency: (identity, operation, key) => {
-            claims.delete(`${identity.userId}:${operation}:${key}`);
-            return Promise.resolve();
-        },
         rpc: (name, args) => {
             rpcCalls.push({ name, args });
-            return Promise.resolve({ ok: true, rpc: name });
+            if (name !== "agent_mutate") {
+                return Promise.resolve({ ok: true, rpc: name });
+            }
+            // Fake of the atomic SQL agent_mutate: claim + mutation + stored
+            // response happen together, so a replay never re-runs and a
+            // conflict is the only 409. The real guarantee is pgTAP-tested.
+            const id =
+                `${args.p_user_id}:${args.p_operation}:${args.p_idempotency_key}`;
+            const existing = claims.get(id);
+            if (existing) {
+                if (existing.hash !== args.p_request_hash) {
+                    return Promise.reject(
+                        new AgentRpcError(
+                            409,
+                            "idempotency_key was already used with a different request",
+                        ),
+                    );
+                }
+                return Promise.resolve({
+                    result: existing.response,
+                    idempotent_replay: true,
+                });
+            }
+            const result = { ok: true, rpc: args.p_operation };
+            claims.set(id, {
+                hash: args.p_request_hash as string,
+                response: result,
+            });
+            return Promise.resolve({ result, idempotent_replay: false });
         },
         ...overrides,
     };
@@ -138,17 +139,19 @@ Deno.test("a token without the log scope cannot log food", async () => {
     const { handler, rpcCalls } = makeDeps();
     const res = await handler(post(logFood, "af_agent_readonly"));
     assertEquals(res.status, 403);
+    assertEquals((await res.json()).error.code, "FORBIDDEN");
     assertEquals(rpcCalls.length, 0);
-    await res.body?.cancel();
 });
 
-Deno.test("log_food passes validated args to agent_log_food", async () => {
+Deno.test("log_food goes through agent_mutate with validated args", async () => {
     const { handler, rpcCalls } = makeDeps();
     const res = await handler(post(logFood));
     assertEquals(res.status, 200);
-    assertEquals(rpcCalls[0].name, "agent_log_food");
-    assertEquals(rpcCalls[0].args, {
-        p_user_id: USER,
+    assertEquals(rpcCalls[0].name, "agent_mutate");
+    assertEquals(rpcCalls[0].args.p_user_id, USER);
+    assertEquals(rpcCalls[0].args.p_operation, "log_food");
+    assertEquals(rpcCalls[0].args.p_idempotency_key, logFood.idempotency_key);
+    assertEquals(rpcCalls[0].args.p_args, {
         p_food_id: FOOD,
         p_log_date: "2027-02-07",
         p_meal_slot_id: null,
@@ -170,7 +173,10 @@ Deno.test("log_comida without a meal slot lets SQL fall back to the comida slot"
         idempotency_key: "voice-comida-1",
     }));
     assertEquals(res.status, 200);
-    assertEquals(rpcCalls[0].args.p_meal_slot_code, null);
+    assertEquals(
+        (rpcCalls[0].args.p_args as Record<string, unknown>).p_meal_slot_code,
+        null,
+    );
     await res.body?.cancel();
 });
 
@@ -192,7 +198,8 @@ Deno.test("idempotent replay returns the stored response without re-running", as
     assertEquals(second.status, 200);
     const body = await second.json();
     assertEquals(body.idempotent_replay, true);
-    assertEquals(rpcCalls.length, 1);
+    // Both requests reach agent_mutate; SQL replays instead of re-running.
+    assertEquals(rpcCalls.length, 2);
 });
 
 Deno.test("same idempotency key with a different request is a 409", async () => {
@@ -200,7 +207,7 @@ Deno.test("same idempotency key with a different request is a 409", async () => 
     await (await handler(post(logFood))).body?.cancel();
     const res = await handler(post({ ...logFood, amount: 120 }));
     assertEquals(res.status, 409);
-    assertEquals(rpcCalls.length, 1);
+    assertEquals(rpcCalls.length, 2);
     await res.body?.cancel();
 });
 
@@ -214,14 +221,17 @@ Deno.test("idempotency keys are isolated per user", async () => {
     await res.body?.cancel();
 });
 
-Deno.test("a failed mutation releases the claim so it can be retried", async () => {
+Deno.test("a failed mutation stores no claim, so it can be retried", async () => {
     let fail = true;
     const { handler } = makeDeps({
         rpc: () => {
             if (fail) {
                 return Promise.reject(new AgentRpcError(404, "food not found"));
             }
-            return Promise.resolve({ ok: true });
+            return Promise.resolve({
+                result: { ok: true },
+                idempotent_replay: false,
+            });
         },
     });
     const first = await handler(post(logFood));
@@ -283,11 +293,14 @@ Deno.test("responses contain no email and no user_id", async () => {
     const { handler } = makeDeps({
         rpc: () =>
             Promise.resolve({
-                entry: {
-                    id: FOOD,
-                    food_name: "Pan de masa madre",
-                    kcal: 207.2,
+                result: {
+                    entry: {
+                        id: FOOD,
+                        food_name: "Pan de masa madre",
+                        kcal: 207.2,
+                    },
                 },
+                idempotent_replay: false,
             }),
     });
     const res = await handler(post({ ...logFood, user_id: OTHER }));

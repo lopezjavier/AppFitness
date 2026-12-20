@@ -37,18 +37,28 @@ session JWT; this function authenticates itself.
 | `log_food`    | `food:log`     | `food_id`, `date`, `meal_slot_code` (`breakfast`/`lunch`/`snack`/`dinner`) or `meal_slot_id` or `meal_slot_label`, `amount`, `portion_label?`, `cooking_method?`, `idempotency_key` | `{ entry, meal_totals, day_totals }`                                                                                                                                                                                                                              |
 | `log_comida`  | `food:log`     | `template_id`, `date`, meal slot selector (optional: falls back to the comida's suggested slot), `idempotency_key`                                                                  | `{ group_id, group_name, entries, meal_totals, day_totals }`                                                                                                                                                                                                      |
 | `undo`        | `food:undo`    | `entry_ids` and/or `group_id`, `idempotency_key`                                                                                                                                    | `{ deleted, entry_ids }` — only entries the agent created (`created_via = 'agent'`)                                                                                                                                                                               |
-| `day_summary` | `food:summary` | `date`                                                                                                                                                                              | `{ date, meals: [{ code, label, entries, totals }], totals }`                                                                                                                                                                                                     |
+| `day_summary` | `food:summary` | `date`                                                                                                                                                                              | `{ date, meals: [{ meal_slot_id, code, label, entries, totals }], totals }`                                                                                                                                                                                       |
 
 Success: `200 { operation, result }` (plus `idempotent_replay: true` on a
-replay). Errors: `{ error: { code, message } }` — 400 invalid input, 401
-missing/invalid/revoked/expired token, 403 missing scope, 404 food/comida/ meal
-slot not found, 409 idempotency conflict, 429 over 60 operations/minute per
-token.
+replay). Errors: `{ error: { code, message } }` — 400 `INVALID_INPUT`, 401
+`UNAUTHORIZED` (missing/invalid/revoked/expired token), 403 `FORBIDDEN` (missing
+scope), 404 `FOOD_NOT_FOUND` (food/comida/meal slot), 409 `CONFLICT`
+(idempotency key reused with a different request), 413 `PAYLOAD_TOO_LARGE`, 429
+`QUOTA_EXCEEDED` (over 60 operations/minute per token), 500 `INTERNAL`.
 
 Mutations require an `idempotency_key` (8–128 chars, unique per intended action,
-e.g. a UUID per voice command). Replaying the same key with the same request
-returns the stored response without logging twice; reusing the key with a
-different request is a 409.
+e.g. a UUID per voice command). Idempotency is atomic in SQL (`agent_mutate`):
+the audit claim, the mutation and the stored response commit in one transaction,
+so a retry can never duplicate an entry and never stays blocked — there is no
+in-progress state. Replaying the same key with the same request returns the
+stored response; reusing the key with a different request is a 409; a failed
+mutation stores no claim, so the same key may be retried.
+
+`date` is intentionally not restricted to today ±1 (unlike
+`apply_meal_defaults`): backfilling a forgotten meal by voice ("yesterday I
+had…") is a core use case, and the token can only write its own account's diary.
+A saved comida containing another user's personal food fails loudly instead of
+logging a partial comida.
 
 Snapshot math, comida grouping and cooking impact are exactly the diary's
 (`apply_meal_defaults`): tenths rounding, `cooking_impact` for gram foods,
@@ -60,7 +70,8 @@ refresh (no Realtime sync).
 - Migration `20270208100000_agent_food_logging.sql`: `agent_tokens`,
   `agent_audit_log` (audit + idempotency), `food_log_entries.created_via`, token
   RPCs, and the service-role-only `agent_*` operation functions.
-- `handler.ts`: pure contract/validation/scopes/idempotency, unit-tested with
-  fakes. `index.ts`: PAT lookup + audit/RPC wiring over the secret-key client.
+- `handler.ts`: pure contract/validation/scopes, unit-tested with fakes;
+  mutations dispatch to the atomic `agent_mutate` RPC. `index.ts`: PAT lookup
+  - audit/RPC wiring over one reused secret-key client.
 - Token management UI in the Android app is a follow-up; RPCs work today from
   any authenticated session.

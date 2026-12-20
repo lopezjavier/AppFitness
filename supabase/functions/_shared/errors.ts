@@ -4,6 +4,7 @@
 export type ErrorCode =
     | "INVALID_INPUT"
     | "UNAUTHORIZED"
+    | "FORBIDDEN"
     | "FOOD_NOT_FOUND"
     | "METHOD_NOT_ALLOWED"
     | "OFF_UNAVAILABLE"
@@ -22,6 +23,7 @@ export type ErrorCode =
 const STATUS: Record<ErrorCode, number> = {
     INVALID_INPUT: 400,
     UNAUTHORIZED: 401,
+    FORBIDDEN: 403,
     FOOD_NOT_FOUND: 404,
     METHOD_NOT_ALLOWED: 405,
     OFF_UNAVAILABLE: 502,
