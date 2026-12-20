@@ -23,6 +23,13 @@ internal data class GoalSwitchRequestBody(val kind: String, val input: GoalSwitc
 @Serializable
 internal data class GoalSwitchRequestInput(val today: LocalDate)
 
+@Serializable
+internal data class OutcomesRefreshRequestBody(val kind: String, val input: OutcomesRefreshRequestInput)
+
+/** [target] is `next` (the proposed vehicle plan of a new block) or `current` (the accepted plan, in place). */
+@Serializable
+internal data class OutcomesRefreshRequestInput(val today: LocalDate, val target: String)
+
 private fun goalChangeOf(obj: JsonObject?) = GoalChange(
     changed = obj?.truth("changed") ?: false,
     planIntention = obj?.text("plan_intention"),
@@ -54,6 +61,12 @@ internal fun goalSwitchPreviewOf(element: JsonElement): GoalSwitchPreview? {
         )
     }
 }
+
+/** Reads the plan id of the `plan_outcomes_refresh` event (`next` target); null when it is missing. */
+internal fun outcomesRefreshPlanIdOf(element: JsonElement): String? = element.obj()?.text("plan_id")
+
+/** Reads the `refreshed` flag of the `plan_outcomes_refresh` event (`current` target); null when it is missing. */
+internal fun outcomesRefreshedOf(element: JsonElement): Boolean? = element.obj()?.flag("refreshed")
 
 /** Reads `coach_weeks_in_phase`; null for JSON null or an unknown phase. */
 internal fun phaseWeeksOf(element: JsonElement): PhaseWeeks? {

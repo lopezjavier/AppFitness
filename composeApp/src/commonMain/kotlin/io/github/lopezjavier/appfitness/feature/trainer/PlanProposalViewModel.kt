@@ -6,11 +6,11 @@ import androidx.lifecycle.viewModelScope
 import io.github.lopezjavier.appfitness.domain.AppError
 import io.github.lopezjavier.appfitness.domain.appErrorOrNull
 import io.github.lopezjavier.appfitness.domain.model.ActivityLevel
+import io.github.lopezjavier.appfitness.domain.model.CoachDerivedValues
 import io.github.lopezjavier.appfitness.domain.model.CoachException
 import io.github.lopezjavier.appfitness.domain.model.CoachFailure
 import io.github.lopezjavier.appfitness.domain.model.CoachPlan
 import io.github.lopezjavier.appfitness.domain.model.CutRate
-import io.github.lopezjavier.appfitness.domain.model.DerivedSource
 import io.github.lopezjavier.appfitness.domain.model.PlanInputKey
 import io.github.lopezjavier.appfitness.domain.model.PlanInputKind
 import io.github.lopezjavier.appfitness.domain.model.PlanInputStatus
@@ -64,7 +64,11 @@ class PlanProposalViewModel(
     private val rowEditor = intakeRepo?.let { repo ->
         IntakeRowEditor(repo, viewModelScope, savedState) { saved ->
             _uiState.update { state ->
-                if (state is PlanProposalUiState.Proposal) state.copy(intake = IntakeSummary.of(saved)) else state
+                if (state is PlanProposalUiState.Proposal) {
+                    state.copy(intake = state.intake.updatedWith(saved))
+                } else {
+                    state
+                }
             }
             refresh()
         }
@@ -284,7 +288,8 @@ class PlanProposalViewModel(
 
     /**
      * The stored proposed plan, except the one the user is replacing (it must not be re-shown nor re-billed) and a
-     * goal-switch proposal, which belongs to "Bloque nuevo" and has no accept/discard card.
+     * new-block vehicle plan (goal switch or outcomes refresh), which belongs to "Bloque nuevo" and has no
+     * accept/discard card.
      */
     private fun Result<CoachPlan?>.proposedToShow(): CoachPlan? = getOrNull()
         ?.takeIf { it.status == PlanStatus.Proposed && it.id != replacingPlanId && !it.fromGoalSwitch }
@@ -294,15 +299,16 @@ class PlanProposalViewModel(
             onSuccess = {
                 val saved = plan.nutrition.activity?.cardioMinWeek
                 val activity = it.activityRow()
+                val derived = readDerivedValues()
                 PlanProposalUiState.Proposal(
                     plan,
                     unconfirmedValues = it.blockingRows(),
                     stale = isStale(plan.id, it),
                     cardioEdit = cardioEdit.current(saved),
                     activitySheet = if (activity?.basis == null) restoredActivityDraft() else dropActivityDraft(),
-                    intake = readIntake() ?: IntakeSummary(),
+                    intake = readIntake(derived) ?: IntakeSummary(),
                     activityRow = activity,
-                    expenditureSource = readExpenditureSource(),
+                    expenditureSource = derived?.totalExpenditure?.source,
                 )
             },
             onFailure = { PlanProposalUiState.Failed(kindOf(it)) },
@@ -313,9 +319,11 @@ class PlanProposalViewModel(
     private fun PlanInputs.activityRow(): PlanInputRow? =
         inputs.firstOrNull { it.key == PlanInputKey.ActivityLevel }?.toRow()
 
-    /** Where the expenditure comes from; only the derived values carry it (the plan inputs always say estimate). */
-    private suspend fun readExpenditureSource(): DerivedSource? =
-        coach.derivedValues(today()).getOrNull()?.totalExpenditure?.source
+    /**
+     * The derived values: only they carry the expenditure source (the plan inputs always say estimate) and the
+     * Rule B provisional flags of the intake rows.
+     */
+    private suspend fun readDerivedValues(): CoachDerivedValues? = coach.derivedValues(today()).getOrNull()
 
     /** A level that became measured has no editor: its saved draft is dropped silently (R-14). */
     private fun dropActivityDraft(): ActivityLevel? {
@@ -324,7 +332,8 @@ class PlanProposalViewModel(
     }
 
     /** The stated intake, or null without a repo or when it cannot be read (the sheets then open empty). */
-    private suspend fun readIntake(): IntakeSummary? = intakeRepo?.get()?.getOrNull()?.let { IntakeSummary.of(it) }
+    private suspend fun readIntake(derived: CoachDerivedValues?): IntakeSummary? =
+        intakeRepo?.get()?.getOrNull()?.let { IntakeSummary.of(it, derived) }
 
     /** The inputs the server refuses the plan for (`blocksAccept`) that are still provisional. */
     private fun PlanInputs.blockingRows(): List<PlanInputRow> =
@@ -351,8 +360,9 @@ class PlanProposalViewModel(
         val proposal = _uiState.value as? PlanProposalUiState.Proposal ?: return
         if (proposal.busy) return
         viewModelScope.launch {
-            val intake = readIntake()
-            val source = readExpenditureSource()
+            val derived = readDerivedValues()
+            val intake = readIntake(derived)
+            val source = derived?.totalExpenditure?.source
             coach.planInputs(PlanInputKind.Plan, today()).onSuccess { list ->
                 _uiState.update { state ->
                     if (state is PlanProposalUiState.Proposal && !state.busy) {

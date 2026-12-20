@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.lopezjavier.appfitness.domain.AppError
 import io.github.lopezjavier.appfitness.domain.appErrorOrNull
 import io.github.lopezjavier.appfitness.domain.model.ActivityLevel
-import io.github.lopezjavier.appfitness.domain.model.DerivedSource
+import io.github.lopezjavier.appfitness.domain.model.CoachDerivedValues
 import io.github.lopezjavier.appfitness.domain.model.PlanInputKey
 import io.github.lopezjavier.appfitness.domain.model.PlanInputValue
 import io.github.lopezjavier.appfitness.domain.port.Clock
@@ -15,6 +15,7 @@ import io.github.lopezjavier.appfitness.domain.repository.CoachRepository
 import io.github.lopezjavier.appfitness.domain.repository.RoutineRepository
 import io.github.lopezjavier.appfitness.domain.usecase.OpenNewBlockUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.PreviewGoalSwitchUseCase
+import io.github.lopezjavier.appfitness.domain.usecase.PreviewOutcomesRefreshUseCase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,7 @@ class BeforeStartViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val openNewBlock: OpenNewBlockUseCase? = null,
     private val previewGoalSwitch: PreviewGoalSwitchUseCase? = null,
+    private val previewOutcomesRefresh: PreviewOutcomesRefreshUseCase? = null,
 ) : ViewModel() {
     private val mode = BeforeStartMode.fromArgument(savedState.get<String>(KEY_MODE))
     private val planId: String? = savedState.get<String>(KEY_PLAN_ID)
@@ -58,7 +60,7 @@ class BeforeStartViewModel(
     /** The years and maintenance sheets (R-55); saving one value refreshes the rows. */
     private val rowEditor = IntakeRowEditor(intakeRepo, viewModelScope, savedState) { saved ->
         _uiState.update { state ->
-            if (state is BeforeStartUiState.Content) state.copy(intake = IntakeSummary.of(saved)) else state
+            if (state is BeforeStartUiState.Content) state.copy(intake = state.intake.updatedWith(saved)) else state
         }
         refresh()
     }
@@ -133,7 +135,10 @@ class BeforeStartViewModel(
         }
     }
 
-    /** What "Bloque nuevo" reads before the inputs: the entry, then (goal changed) the goal-switch preview. */
+    /**
+     * What "Bloque nuevo" reads before the inputs: the entry, then the goal-switch preview (goal changed) or the
+     * outcomes-refresh vehicle plan (goal unchanged).
+     */
     private sealed interface NewBlockPrep {
         data class Ready(val note: GoalChangeNote?, val planId: String?) : NewBlockPrep
 
@@ -153,11 +158,19 @@ class BeforeStartViewModel(
                 NewBlockPrep.Stop(BeforeStartUiState.Loading)
             }
 
-            !entry.goal.changed -> NewBlockPrep.Ready(null, null)
+            !entry.goal.changed -> previewOutcomes()
 
             else -> previewGoal(entry.goal.currentKcal)
         }
     }
+
+    /**
+     * Goal unchanged: the builder opens on the vehicle plan with outcomes recomputed for the next block. A failure
+     * (or no use case wired) degrades to the previous behaviour, opening on the accepted plan with its stored
+     * outcomes, instead of blocking the new block.
+     */
+    private suspend fun previewOutcomes(): NewBlockPrep =
+        NewBlockPrep.Ready(null, previewOutcomesRefresh?.invoke(today())?.getOrNull())
 
     private suspend fun previewGoal(entryKcal: Int?): NewBlockPrep {
         val result = previewGoalSwitch?.invoke(today()) ?: Result.failure(IllegalStateException("No preview"))
@@ -182,6 +195,7 @@ class BeforeStartViewModel(
             onSuccess = {
                 // The intake only enriches the rows: a failed read leaves them empty.
                 val intake = intakeRepo.get().getOrNull()
+                val derived = readDerivedValues()
                 val measured = it.inputs.any { input -> input.key == PlanInputKey.ActivityLevel && input.basis != null }
                 BeforeStartUiState.Content(
                     it,
@@ -190,9 +204,12 @@ class BeforeStartViewModel(
                     replacingPlanId,
                     // A level that became measured has no editor: its draft closes silently (R-14).
                     sheet = if (measured) dropDraft() else restoredDraft(),
-                    intake = IntakeSummary.of(intake),
+                    intake = IntakeSummary.of(intake, derived),
                     startChoice = restoredChoice(),
-                    expenditureSource = readExpenditureSource(),
+                    // Only a plan shows where the expenditure comes from; a block reads the derived values
+                    // solely for the Rule B chip of its "Tiempo entrenando" row.
+                    expenditureSource = derived?.totalExpenditure?.source
+                        .takeIf { mode == BeforeStartMode.Plan },
                 )
             },
             onFailure = { failedState(result.appErrorOrNull()) },
@@ -223,7 +240,8 @@ class BeforeStartViewModel(
 
     /**
      * A plan goes straight on; a block first asks how it starts (US-93); "Bloque nuevo" opens the next-block builder
-     * on the goal-switch plan (else the accepted one), with the accepted plan as the previous block.
+     * on the vehicle plan (goal switch or outcomes refresh, else the accepted one), with the accepted plan as the
+     * previous block.
      */
     private suspend fun proceed() {
         when (mode) {
@@ -256,7 +274,7 @@ class BeforeStartViewModel(
     private fun pickFolder(folderId: String) {
         val picker = (_uiState.value as? BeforeStartUiState.Content)?.folderPicker as? FolderPickerState.Loaded
         if (picker?.folders?.any { it.id == folderId } != true) return
-        effectChannel.trySend(BeforeStartEffect.OpenFolderBlock(planId, folderId))
+        effectChannel.trySend(BeforeStartEffect.OpenFolderBlock(planId, folderId, replacingPlanId))
     }
 
     private fun setChoice(step: StartChoiceStep) {
@@ -296,9 +314,13 @@ class BeforeStartViewModel(
         return null
     }
 
-    /** Only a plan reads the expenditure; the derived values carry its source (the inputs always say estimate). */
-    private suspend fun readExpenditureSource(): DerivedSource? =
-        if (mode == BeforeStartMode.Plan) coach.derivedValues(today()).getOrNull()?.totalExpenditure?.source else null
+    /**
+     * The derived values carry the expenditure source (the inputs always say estimate; shown only in Plan mode)
+     * and the Rule B provisional flags of the intake rows, so every mode reads them: a block shows only the
+     * "Tiempo entrenando" row, whose chip follows the derived experience. A failed read leaves the rows
+     * provisional, as before.
+     */
+    private suspend fun readDerivedValues(): CoachDerivedValues? = coach.derivedValues(today()).getOrNull()
 
     private fun restoredDraft(): ActivityLevel? = savedState.get<String>(KEY_DRAFT)
         ?.let { name -> ActivityLevel.entries.firstOrNull { it.name == name } }

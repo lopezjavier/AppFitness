@@ -44,6 +44,7 @@ import io.github.lopezjavier.appfitness.domain.usecase.LoadBlockReviewUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.LoadWeeksInPhaseUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.LoadWelcomeBack
 import io.github.lopezjavier.appfitness.domain.usecase.RecordPausedWeekReport
+import io.github.lopezjavier.appfitness.domain.usecase.RefreshCurrentOutcomesUseCase
 import io.github.lopezjavier.appfitness.domain.usecase.WeightPace
 import io.github.lopezjavier.appfitness.domain.usecase.WeightPaceFit
 import io.github.lopezjavier.appfitness.feature.workout.SessionStartOutcome
@@ -128,6 +129,7 @@ class TrainerViewModel(
     private val timeZone: TimeZone = TimeZone.currentSystemDefault(),
     private val diary: FoodDiaryRepository? = null,
     private val sessions: WorkoutSessionRepository? = null,
+    private val refreshCurrentOutcomes: RefreshCurrentOutcomesUseCase? = null,
 ) : ViewModel() {
     private val cardioEdit = CardioEditState(savedState)
 
@@ -672,17 +674,20 @@ class TrainerViewModel(
         val localToday = clock.now().toLocalDateTime(timeZone).date
         val weighIns = async { readWeighIns(localToday) }
         // The plan entry and the calorie card never block the screen: a failed read means none.
-        val plan = readPlan() ?: throw PlanReadFailed()
+        val initial = readPlan() ?: throw PlanReadFailed()
         // A failed read hides the line ("Llevas n semanas en esta fase"), never "0 semanas".
         val weeksInPhase = async {
-            if (plan is PlanSummary.Accepted) loadWeeksInPhase?.invoke(today())?.getOrNull() else null
+            if (initial is PlanSummary.Accepted) loadWeeksInPhase?.invoke(today())?.getOrNull() else null
         }
         // The Calorías tile reads the diary since the phase start (it waits only for the weeks read, no extra chain).
-        val diaryCalories = async { diaryCaloriesOf(plan, localToday, weeksInPhase.await()) }
+        val diaryCalories = async { diaryCaloriesOf(initial, localToday, weeksInPhase.await()) }
         // A diet-break plan switches the Diario target by plan week, so it ends before anything reads that target.
-        val dietBreak = async { if (plan is PlanSummary.Accepted) plans?.applyDietBreak(today()) }
-        val block = blocks.summaryFor(plan)
+        val dietBreak = async { if (initial is PlanSummary.Accepted) plans?.applyDietBreak(today()) }
+        val block = blocks.summaryFor(initial)
         dietBreak.await()
+        // Stale outcomes are recomputed in place (same plan) once the block is known; the reads above do not
+        // depend on them, and everything below uses the refreshed plan.
+        val plan = refreshStaleOutcomes(initial, block)
         val proposal = async { proposalFor(plan) }
         val welcomeBack = async { welcomeBackFor(plan, block) }
         // Assumption: the deload rule written by evaluateDeload does not change what welcomeBack and weeksInPhase read.
@@ -790,6 +795,24 @@ class TrainerViewModel(
         HubReads(weeks.await(), pause.await(), changes.await())
     }
 
+    /**
+     * An accepted plan with a saved block asks the server to recompute its outcomes in place when they predate the
+     * block; the plan is re-read only when they were rewritten, so the hub shows the fresh ones. The client cannot
+     * judge staleness itself: the read path (`withBlockEnd`) rewrites every stored deadline to the block's real last
+     * day, and the stored start the server uses (`training_start`) is not in the DTO. The RPC is idempotent and
+     * answers refreshed=false when the outcomes are fresh, so it is safe to ask on every load. Any failure (or no
+     * use case wired) degrades to the plan already read; the next fetch retries.
+     */
+    @Suppress("ReturnCount") // Guards: no accepted plan, no saved block, no refresh, already fresh.
+    private suspend fun refreshStaleOutcomes(plan: PlanSummary, block: BlockSummary): PlanSummary {
+        if (plan !is PlanSummary.Accepted) return plan
+        if (block !is BlockSummary.Saved) return plan
+        val refreshed = refreshCurrentOutcomes?.invoke(today())?.getOrNull() ?: return plan
+        if (!refreshed) return plan
+        val reread = readPlan()
+        return if (reread is PlanSummary.Accepted) reread else plan
+    }
+
     private suspend fun proposalFor(plan: PlanSummary): CalorieProposal? =
         if (plan is PlanSummary.Accepted) plans?.pendingCalorieProposal(today())?.getOrNull() else null
 
@@ -799,8 +822,8 @@ class TrainerViewModel(
     }
 
     /**
-     * A goal-switch proposal (stored by "Bloque nuevo" until the new block is saved) is never the plan entry: the hub
-     * keeps showing the accepted plan, and no proposal card appears.
+     * A new-block vehicle plan (goal switch or outcomes refresh, stored by "Bloque nuevo" until the new block is
+     * saved) is never the plan entry: the hub keeps showing the accepted plan, and no proposal card appears.
      *
      * [PlanSummary.None] only when the read SUCCEEDED with no plan; null when it kept failing after
      * [PLAN_READ_RETRIES] retries with a growing backoff (a cold start can race the session), so a failed read is never

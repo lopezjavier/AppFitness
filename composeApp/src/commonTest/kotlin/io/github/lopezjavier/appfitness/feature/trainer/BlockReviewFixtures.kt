@@ -108,9 +108,16 @@ internal class FakeCoachReviewRepository(var review: Result<BlockReview?> = Resu
 
     var newBlock: Result<NewBlockEntry?> = Result.success(null)
     var preview: Result<GoalSwitchPreview> = Result.failure(UnsupportedOperationException())
+    var outcomesPreview: Result<String> = Result.failure(UnsupportedOperationException())
+    var currentRefresh: Result<Boolean> = Result.failure(UnsupportedOperationException())
+
+    /** Runs when the current outcomes were refreshed, like the server updating the accepted plan in place. */
+    var onCurrentRefresh: (() -> Unit)? = null
     var weeks: Result<PhaseWeeks?> = Result.success(null)
     var newBlockCalls = 0
     var previewCalls = 0
+    var outcomesPreviewCalls = 0
+    var currentRefreshCalls = 0
     var weeksCalls = 0
 
     override suspend fun openNewBlock(today: LocalDate): Result<NewBlockEntry?> {
@@ -121,6 +128,17 @@ internal class FakeCoachReviewRepository(var review: Result<BlockReview?> = Resu
     override suspend fun previewGoalSwitch(today: LocalDate): Result<GoalSwitchPreview> {
         previewCalls++
         return preview
+    }
+
+    override suspend fun previewOutcomesRefresh(today: LocalDate): Result<String> {
+        outcomesPreviewCalls++
+        return outcomesPreview
+    }
+
+    override suspend fun refreshCurrentOutcomes(today: LocalDate): Result<Boolean> {
+        currentRefreshCalls++
+        if (currentRefresh.getOrNull() == true) onCurrentRefresh?.invoke()
+        return currentRefresh
     }
 
     override suspend fun weeksInPhase(today: LocalDate): Result<PhaseWeeks?> {

@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(85);
+select plan(89);
 
 -- ---------------------------------------------------------------------------
 -- Fixture helpers (run as the migration owner; the builders are internal)
@@ -82,7 +82,7 @@ create function pg_temp.progress(n int, today date, p_end date default null) ret
   select pg_temp.build(n, today, p_end)->'inputs'->'progress' $$;
 
 insert into auth.users (id, email)
-select pg_temp.u(n), 'blockprogress' || n || '@example.com' from generate_series(1, 11) n;
+select pg_temp.u(n), 'blockprogress' || n || '@example.com' from generate_series(1, 13) n;
 
 -- ---------------------------------------------------------------------------
 -- User 1: a 4-week block (days 0-27), deload week 4, trained in every week.
@@ -282,6 +282,29 @@ select is((select pg_temp.build(8, pg_temp.d(28))->'inputs'->'outcomes'->0->'rea
   'but reached is null, not true: no chip below the weight gate');
 select is((select pg_temp.build(9, pg_temp.d(28))->'inputs'->'outcomes'->0->'reached'), 'null'::jsonb,
   'with no weigh-in at all reached is null too');
+
+-- Rounding: outcomes compare at the 1-decimal precision the app shows, while current_value stays as measured.
+-- User 12: last-week average 80.12 against an 80.1 kg loss target (reached once rounded); e1RM 100.0 against 100.04.
+-- User 13: last-week average 80.16 against the same 80.1 kg target (still short once rounded).
+select pg_temp.mkplan(12, 4, '{}', jsonb_build_array(
+  jsonb_build_object('kind', 'weight', 'key', 'weight', 'target_value', 80.1, 'unit', 'kg'),
+  jsonb_build_object('kind', 'e1rm', 'key', (select key from public.exercises where id = pg_temp.main(1)),
+                     'target_value', 100.04, 'unit', 'kg')));
+select pg_temp.mkplan(13, 4, '{}', '[{"kind": "weight", "key": "weight", "target_value": 80.1, "unit": "kg"}]');
+select pg_temp.filler(12, 10); select pg_temp.filler(12, 15); select pg_temp.filler(12, 22);
+select pg_temp.sess(12, 3, pg_temp.main(1), '[[100,1]]');
+select pg_temp.weigh(12, 21, 80.12); select pg_temp.weigh(12, 22, 80.12); select pg_temp.weigh(12, 23, 80.12);
+select pg_temp.filler(13, 3); select pg_temp.filler(13, 10); select pg_temp.filler(13, 15); select pg_temp.filler(13, 22);
+select pg_temp.weigh(13, 21, 80.16); select pg_temp.weigh(13, 22, 80.16); select pg_temp.weigh(13, 23, 80.16);
+create temp table p12 as select pg_temp.build(12, pg_temp.d(28)) as b;
+select is((select b->'inputs'->'outcomes'->0->'reached' from p12), 'true'::jsonb,
+  '80.12 kg against an 80.1 kg target is reached: both compare at one decimal');
+select is((select b->'inputs'->'outcomes'->0->'current_value' from p12), '80.12'::jsonb,
+  'the outcome still stores the measured average, not the rounded one');
+select is((select b->'inputs'->'outcomes'->1->'reached' from p12), 'true'::jsonb,
+  'e1RM 100.0 against 100.04 is reached at one decimal');
+select is((select pg_temp.build(13, pg_temp.d(28))->'inputs'->'outcomes'->0->'reached'), 'false'::jsonb,
+  '80.16 kg against an 80.1 kg target is still not reached once rounded');
 
 -- ---------------------------------------------------------------------------
 -- The frozen v1 keys

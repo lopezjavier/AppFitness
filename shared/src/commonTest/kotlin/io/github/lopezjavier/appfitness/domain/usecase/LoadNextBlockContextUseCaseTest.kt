@@ -4,6 +4,7 @@ import io.github.lopezjavier.appfitness.data.repository.UnconfiguredCoachBlockRe
 import io.github.lopezjavier.appfitness.data.repository.UnconfiguredCoachPlanRepository
 import io.github.lopezjavier.appfitness.data.repository.UnconfiguredCoachReviewRepository
 import io.github.lopezjavier.appfitness.data.repository.UnconfiguredDiscomfortRepository
+import io.github.lopezjavier.appfitness.data.repository.UnconfiguredExerciseRepository
 import io.github.lopezjavier.appfitness.data.repository.UnconfiguredProfileRepository
 import io.github.lopezjavier.appfitness.domain.AppError
 import io.github.lopezjavier.appfitness.domain.AppException
@@ -19,6 +20,9 @@ import io.github.lopezjavier.appfitness.domain.model.CoachFailure
 import io.github.lopezjavier.appfitness.domain.model.CoachPlan
 import io.github.lopezjavier.appfitness.domain.model.Discomfort
 import io.github.lopezjavier.appfitness.domain.model.DiscomfortLevel
+import io.github.lopezjavier.appfitness.domain.model.Equipment
+import io.github.lopezjavier.appfitness.domain.model.Exercise
+import io.github.lopezjavier.appfitness.domain.model.ExerciseMetricType
 import io.github.lopezjavier.appfitness.domain.model.GoalChange
 import io.github.lopezjavier.appfitness.domain.model.GoalStrategy
 import io.github.lopezjavier.appfitness.domain.model.GroupSets
@@ -37,6 +41,7 @@ import io.github.lopezjavier.appfitness.domain.repository.CoachBlockRepository
 import io.github.lopezjavier.appfitness.domain.repository.CoachPlanRepository
 import io.github.lopezjavier.appfitness.domain.repository.CoachReviewRepository
 import io.github.lopezjavier.appfitness.domain.repository.DiscomfortRepository
+import io.github.lopezjavier.appfitness.domain.repository.ExerciseRepository
 import io.github.lopezjavier.appfitness.domain.repository.ProfileRepository
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -138,6 +143,7 @@ class LoadNextBlockContextUseCaseTest {
         birthDate: LocalDate? = LocalDate(1990, 5, 1),
         discomforts: List<Discomfort> = emptyList(),
         early: Result<NewBlockEntry?> = Result.success(null),
+        catalogue: Result<List<Exercise>> = Result.success(emptyList()),
     ): LoadNextBlockContextUseCase {
         val reviews = object : CoachReviewRepository by UnconfiguredCoachReviewRepository() {
             override suspend fun openReview(today: LocalDate) = review
@@ -157,7 +163,10 @@ class LoadNextBlockContextUseCaseTest {
             override suspend fun unresolved(exerciseIds: Set<String>) =
                 Result.success(discomforts.filter { it.exerciseId in exerciseIds })
         }
-        return LoadNextBlockContextUseCase(reviews, blocks, plans, profile, repo, FixedTestClock(now))
+        val exercises = object : ExerciseRepository by UnconfiguredExerciseRepository() {
+            override suspend fun getAll() = catalogue
+        }
+        return LoadNextBlockContextUseCase(reviews, blocks, plans, profile, repo, FixedTestClock(now), exercises)
     }
 
     @Test
@@ -174,12 +183,89 @@ class LoadNextBlockContextUseCaseTest {
     }
 
     @Test
-    fun `a group the block does not hold falls back to what the review measured`() = runTest {
+    fun `a group the block does not hold uses the default, not the review`() = runTest {
         val measured = review(groups = listOf(GroupSets(MuscleGroup.Quads, 13.6)))
 
         val context = useCase(review = Result.success(measured)).invoke("p1").getOrThrow()
 
-        assertEquals(14, context.baseSets.getValue(MuscleGroup.Quads))
+        assertEquals(10, context.baseSets.getValue(MuscleGroup.Quads))
+    }
+
+    @Test
+    fun `an empty stored weekly set is derived from the week-one sessions`() = runTest {
+        val derived = block.copy(
+            training = block.training.copy(weeklySets = emptyMap()),
+            sessions = listOf(
+                BlockSession(
+                    1,
+                    1,
+                    "Torso A",
+                    listOf("chest", "back"),
+                    listOf(
+                        exercise("chest-main", "chest").copy(sets = 3),
+                        exercise("chest-iso", "chest").copy(sets = 4),
+                        exercise("back-main", "back").copy(sets = 3),
+                        exercise("quads-main", "quads").copy(sets = 5),
+                    ),
+                    "r1",
+                ),
+                BlockSession(
+                    2,
+                    1,
+                    "Torso A",
+                    listOf("chest"),
+                    listOf(exercise("chest-main", "chest").copy(sets = 10)),
+                    "r1",
+                ),
+            ),
+        )
+
+        val context = useCase(current = Result.success(derived)).invoke("p1").getOrThrow()
+
+        assertEquals(7, context.baseSets.getValue(MuscleGroup.Chest))
+        assertEquals(3, context.baseSets.getValue(MuscleGroup.Back))
+        assertEquals(5, context.baseSets.getValue(MuscleGroup.Quads))
+        assertEquals(10, context.baseSets.getValue(MuscleGroup.Shoulders))
+    }
+
+    @Test
+    fun `a blank muscle group is resolved from the catalogue`() = runTest {
+        val blank = block.copy(
+            training = block.training.copy(weeklySets = emptyMap()),
+            sessions = listOf(
+                BlockSession(
+                    1,
+                    1,
+                    "Pierna A",
+                    listOf("quads"),
+                    listOf(exercise("quads-main", "").copy(sets = 4)),
+                    "r1",
+                ),
+            ),
+        )
+        val catalogue = listOf(
+            Exercise(
+                id = "quads-main",
+                key = "quads-main",
+                name = null,
+                muscleGroup = MuscleGroup.Quads,
+                secondaryMuscles = emptyList(),
+                equipment = Equipment.Barbell,
+                metricType = ExerciseMetricType.WeightReps,
+                isCustom = false,
+            ),
+        )
+
+        val context = useCase(
+            review = Result.success(review(lifts = listOf(lift("quads-main", stalled = true)))),
+            current = Result.success(blank),
+            discomforts = listOf(discomfort("quads-main", loggedAt = Instant.parse("2026-10-21T08:00:00Z"))),
+            catalogue = Result.success(catalogue),
+        ).invoke("p1").getOrThrow()
+
+        assertEquals(4, context.baseSets.getValue(MuscleGroup.Quads))
+        assertEquals(setOf(MuscleGroup.Quads), context.stalledGroups)
+        assertEquals(setOf(MuscleGroup.Quads), context.discomfortGroups)
     }
 
     @Test
